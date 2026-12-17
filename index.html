@@ -1,0 +1,249 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>GigaChat — Historias con personajes de IA</title>
+<meta name="description" content="GigaChat: chat de roleplay con personajes de IA. Totalmente gratis, sin monedas ni anuncios. Solo para mayores de 18 años.">
+<link rel="stylesheet" href="styles.css">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+
+<!-- ============ PUERTA +18 ============ -->
+<div id="ageGate" class="overlay hidden">
+  <div class="sheet">
+    <div class="logo-badge">G</div>
+    <h1>GigaChat</h1>
+    <p class="muted">Historias y roleplay con personajes de IA. Totalmente gratis: sin monedas, sin suscripción, sin anuncios.</p>
+    <div class="age-box">
+      <p><strong>Contenido para adultos (+18).</strong></p>
+      <p class="muted">Todos los personajes son adultos. Al entrar confirmas que tienes 18 años o más.</p>
+    </div>
+    <button id="ageConfirmBtn" class="btn primary big">Tengo 18 años o más — Entrar</button>
+    <button id="ageDenyBtn" class="btn ghost">Soy menor de edad</button>
+    <p id="ageDeniedMsg" class="error hidden">Lo sentimos, esta app es solo para mayores de 18 años.</p>
+  </div>
+</div>
+
+<!-- ============ PANTALLA DE ENTRADA ============ -->
+<div id="entryScreen" class="overlay hidden">
+  <div class="sheet">
+    <div class="logo-badge">G</div>
+    <h1>GigaChat</h1>
+    <p class="muted">Tu cuenta, cuando tú quieras. Con cuenta, tus personajes, comentarios y guardados quedan ligados a ti. Como invitado, todo se guarda solo en este dispositivo.</p>
+    <button id="googleBtn" class="btn google big">
+      <span class="g-icon">G</span> Continuar con Google
+    </button>
+    <button id="guestBtn" class="btn primary big">Seguir como invitado</button>
+    <p id="entryError" class="error hidden"></p>
+  </div>
+</div>
+
+<!-- ============ CREAR PERFIL (primer login) ============ -->
+<div id="profileSetup" class="overlay hidden">
+  <div class="sheet">
+    <h2>Crea tu perfil</h2>
+    <p class="muted">Esto es lo que verán los demás. Tu correo no se muestra nunca.</p>
+    <label class="field">
+      <span>@usuario (único)</span>
+      <input id="pfUsername" type="text" autocomplete="off" placeholder="ej. abimael_rp" maxlength="24">
+    </label>
+    <label class="field">
+      <span>Nombre visible</span>
+      <input id="pfDisplayName" type="text" autocomplete="off" placeholder="ej. Abimael" maxlength="40">
+    </label>
+    <p id="pfError" class="error hidden"></p>
+    <button id="pfSaveBtn" class="btn primary big">Guardar perfil</button>
+  </div>
+</div>
+
+<!-- ============ APP PRINCIPAL ============ -->
+<div id="app" class="hidden">
+  <header id="topbar">
+    <div class="brand"><span class="logo-badge small">G</span> GigaChat</div>
+    <div id="topbarUser" class="topbar-user"></div>
+  </header>
+
+  <main id="main">
+    <!-- EXPLORAR -->
+    <section id="view-explorar" class="view">
+      <div class="search-row">
+        <input id="searchInput" type="search" placeholder="Buscar personajes…">
+      </div>
+      <div id="categoryChips" class="chips"></div>
+      <div id="characterGrid" class="grid"></div>
+      <p id="exploreEmpty" class="muted center hidden">No se encontraron personajes.</p>
+    </section>
+
+    <!-- CHATS -->
+    <section id="view-chats" class="view hidden">
+      <h2 class="view-title">Tus chats</h2>
+      <div id="chatList" class="list"></div>
+      <p id="chatsEmpty" class="muted center hidden">Todavía no tienes chats. Elige un personaje en Explorar y empieza una historia.</p>
+    </section>
+
+    <!-- CREAR -->
+    <section id="view-crear" class="view hidden">
+      <h2 class="view-title">Crear personaje</h2>
+      <form id="createForm" class="form">
+        <label class="field"><span>Nombre *</span>
+          <input id="cfName" type="text" required maxlength="60" placeholder="Nombre corto y limpio, ej. Elena">
+        </label>
+        <label class="field"><span>Título / descripción corta</span>
+          <input id="cfTitle" type="text" placeholder="Ej. Tu vecina misteriosa que esconde un secreto">
+          <small class="muted">Sin límite de caracteres. Solo se ve en el catálogo, nunca dentro de la narración.</small>
+        </label>
+        <label class="field"><span>Categoría</span>
+          <select id="cfCategory">
+            <option>Romance</option><option>Fantasía</option><option>Vampiros</option>
+            <option>Anime</option><option>Terror</option><option>Ciencia ficción</option><option>Otro</option>
+          </select>
+        </label>
+        <label class="field"><span>Descripción</span>
+          <textarea id="cfDescription" rows="3" placeholder="¿Quién es? ¿Cómo es su mundo?"></textarea>
+        </label>
+        <label class="field"><span>Personalidad e instrucciones (persona)</span>
+          <textarea id="cfPersona" rows="4" placeholder="Cómo habla, cómo actúa, qué sabe, qué quiere…"></textarea>
+        </label>
+        <label class="field"><span>Primer mensaje (saludo)</span>
+          <textarea id="cfGreeting" rows="3" placeholder="El primer mensaje que verá quien abra el chat…"></textarea>
+        </label>
+        <p id="cfError" class="error hidden"></p>
+        <button type="submit" class="btn primary big">Crear personaje</button>
+      </form>
+      <h3 class="view-subtitle">Tus personajes creados</h3>
+      <div id="myCharacters" class="list"></div>
+    </section>
+
+    <!-- CUENTA -->
+    <section id="view-cuenta" class="view hidden">
+      <h2 class="view-title">Cuenta</h2>
+      <div id="accountInfo" class="card"></div>
+      <div id="accountActions"></div>
+      <p class="muted small center">GigaChat es gratis para siempre: sin monedas, sin suscripción, sin anuncios.</p>
+    </section>
+
+    <!-- PÁGINA DE PERSONAJE -->
+    <section id="view-character" class="view hidden">
+      <button class="btn ghost back-btn" data-back="explorar">← Volver</button>
+      <div id="characterDetail"></div>
+      <div class="card">
+        <h3>Comentarios</h3>
+        <div id="commentFormWrap">
+          <textarea id="commentInput" rows="2" placeholder="¡Comenta ya!"></textarea>
+          <button id="commentPostBtn" class="btn primary">Publicar comentario</button>
+          <p id="commentError" class="error hidden"></p>
+        </div>
+        <div id="commentList" class="list"></div>
+        <p id="commentsEmpty" class="muted center hidden">Sé el primero en comentar.</p>
+      </div>
+    </section>
+
+    <!-- CHAT -->
+    <section id="view-chat" class="view hidden chat-view">
+      <div class="chat-header">
+        <button class="btn ghost back-btn" data-back="chats">←</button>
+        <button id="chatCharName" class="chat-title-btn" type="button"></button>
+        <button id="chatSettingsBtn" class="btn ghost" type="button">⚙ Ajustes</button>
+      </div>
+      <div id="selectBar" class="select-bar hidden">
+        <span id="selectCount">0 seleccionados</span>
+        <button id="selCopyBtn" class="btn small" type="button">Copiar</button>
+        <button id="selEditBtn" class="btn small" type="button">Editar</button>
+        <button id="selDeleteBtn" class="btn small danger" type="button">Eliminar</button>
+        <button id="selCancelBtn" class="btn small ghost" type="button">Cancelar</button>
+      </div>
+      <div id="messageList" class="messages"></div>
+      <div id="typingIndicator" class="typing hidden"><span id="typingText">Escribiendo…</span></div>
+      <div id="routePanel" class="route-panel hidden"></div>
+      <div class="composer">
+        <textarea id="composerInput" rows="2" placeholder="Escribe tu mensaje… (Enter = salto de línea)"></textarea>
+        <button id="sendBtn" class="btn primary send-btn" type="button">Enviar</button>
+      </div>
+    </section>
+  </main>
+
+  <nav id="tabbar">
+    <button class="tab active" data-tab="explorar"><span class="tab-ico">◎</span>Explorar</button>
+    <button class="tab" data-tab="chats"><span class="tab-ico">✉</span>Chats</button>
+    <button class="tab" data-tab="crear"><span class="tab-ico">＋</span>Crear</button>
+    <button class="tab" data-tab="cuenta"><span class="tab-ico">☺</span>Cuenta</button>
+  </nav>
+</div>
+
+<!-- ============ MODAL: AJUSTES DEL CHAT ============ -->
+<div id="chatSettingsModal" class="overlay hidden">
+  <div class="sheet wide">
+    <h2>Ajustes del chat</h2>
+    <h3>Personajes de la historia</h3>
+    <p class="muted small">Personajes recurrentes que aparecen en esta historia. Cuando hablen, lo harán con su propia voz.</p>
+    <div id="storyCharList" class="list"></div>
+    <div class="inline-form">
+      <input id="scName" type="text" placeholder="Nombre">
+      <input id="scWho" type="text" placeholder="¿Quién es?">
+      <button id="scAddBtn" class="btn primary small" type="button">Añadir</button>
+    </div>
+    <h3>Memoria</h3>
+    <p class="muted small">Instrucciones permanentes para este chat. Sobreviven aunque reinicies la conversación.</p>
+    <textarea id="memoryInput" rows="5" placeholder="Ej. Mi personaje se llama Abiel. La historia ocurre en una mansión en Italia. Tono oscuro y romántico…"></textarea>
+    <div class="row-gap">
+      <button id="memorySaveBtn" class="btn primary" type="button">Guardar memoria</button>
+      <button id="chatResetBtn" class="btn danger" type="button">Reiniciar chat</button>
+      <button class="btn ghost modal-close" type="button">Cerrar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: MENÚ DE MENSAJE ============ -->
+<div id="messageMenu" class="overlay hidden">
+  <div class="sheet menu-sheet">
+    <button class="menu-item" data-action="copy" type="button">Copiar</button>
+    <button class="menu-item" data-action="select" type="button">Seleccionar</button>
+    <button class="menu-item" data-action="edit" type="button">Editar</button>
+    <button class="menu-item" data-action="delete" type="button">Eliminar</button>
+    <button class="menu-item" data-action="report" type="button">Reportar</button>
+    <button class="menu-item modal-close" type="button">Cancelar</button>
+  </div>
+</div>
+
+<!-- ============ MODAL: EDITAR MENSAJE ============ -->
+<div id="editModal" class="overlay hidden">
+  <div class="sheet">
+    <h2>Editar mensaje</h2>
+    <textarea id="editInput" rows="6"></textarea>
+    <p class="muted small">Cada edición guarda una versión nueva. Nada se pierde.</p>
+    <div class="row-gap">
+      <button id="editSaveBtn" class="btn primary" type="button">Guardar como nueva versión</button>
+      <button class="btn ghost modal-close" type="button">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: REPORTAR ============ -->
+<div id="reportModal" class="overlay hidden">
+  <div class="sheet">
+    <h2>Reportar mensaje</h2>
+    <label class="field"><span>Motivo</span>
+      <select id="reportReason">
+        <option>Contenido inapropiado</option>
+        <option>Error grave de la historia</option>
+        <option>Spam o repetitivo</option>
+        <option>Otro</option>
+      </select>
+    </label>
+    <label class="field"><span>Detalle (opcional)</span>
+      <textarea id="reportDetail" rows="3"></textarea>
+    </label>
+    <div class="row-gap">
+      <button id="reportSaveBtn" class="btn primary" type="button">Enviar reporte</button>
+      <button class="btn ghost modal-close" type="button">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

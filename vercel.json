@@ -1,0 +1,1 @@
+{"rewrites":[{"destination":"/index.html","source":"/((?!api/|styles.css|app.js|favicon.ico).*)"}]}

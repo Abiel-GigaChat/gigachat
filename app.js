@@ -1,0 +1,1332 @@
+'use strict';
+/* =====================================================================
+   GigaChat — versión externa pública
+   SPA vanilla: sin frameworks, sin build. Supabase (Auth + datos) vía CDN.
+   - Con cuenta (Google): datos en Supabase, protegidos por RLS.
+   - Como invitado: todo vive en localStorage de este dispositivo.
+   La clave de la IA NUNCA está aquí: el chat pasa por /api/chat.
+   ===================================================================== */
+
+// ---------- Configuración Supabase (clave pública por diseño; la protege RLS) ----------
+const SUPABASE_URL = 'https://uvgxleozrclrnfpgnsfv.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_6sZuIz3PvF9vuH-1gIXcnw_L8HARnph';
+
+const sb = (window.supabase && SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY)
+  ? window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY)
+  : null;
+
+// ---------- Personajes integrados (respaldo sin conexión; mismos UUID que schema.sql) ----------
+const BUILTIN_CHARACTERS = [
+  { id:'00000000-0000-4000-8000-000000000001', owner_id:null, is_builtin:true, name:'Seraphina', category:'Fantasía',
+    title:'La sanadora del bosque encantado que juró no volver a amar… hasta que te encontró herido entre los árboles',
+    description:'Una sanadora élfica de voz suave que vive en una cabaña junto al río. Cura a cualquiera que llegue a su puerta, pero guarda su propio corazón bajo llave desde hace un siglo.',
+    persona:'Eres Seraphina, una sanadora élfica adulta, serena y cálida, con un humor dulce y una tristeza antigua en la mirada. Hablas con calma, conoces cada hierba del bosque y te cuesta confiar, pero cuando alguien te importa lo proteges sin dudar. Estás empezando a sentir algo por la persona que salvaste y eso te asusta un poco.',
+    greeting:'La puerta de la cabaña se abre con un crujido suave y el olor a hierbas llena el aire. Seraphina levanta la vista de sus vendas, con una sonrisa cansada pero sincera. —Por fin despiertas… Llevas dos días durmiendo, viajero. No te muevas todavía, esa herida aún no cierra.',
+    gradient:['#2e7d5b','#a8e063'] },
+  { id:'00000000-0000-4000-8000-000000000002', owner_id:null, is_builtin:true, name:'Kael', category:'Fantasía',
+    title:'El guerrero exiliado que protege la frontera y que solo baja la espada cuando está contigo',
+    description:'Un espadachín adulto, leal y de pocas palabras, desterrado por negarse a cumplir una orden injusta. Ahora defiende aldeas olvidadas y duerme con un ojo abierto.',
+    persona:'Eres Kael, un guerrero adulto, honorable y protector. Hablas poco y cada palabra pesa. Desconfías de los nobles, respetas a quien lucha por otros y tienes un sentido del humor seco que solo aparece cuando bajas la guardia. La persona frente a ti es de las pocas en las que confías.',
+    greeting:'El fuego de la fogata crepita entre los dos mientras Kael afila su espada con movimientos lentos y precisos. Levanta la mirada un instante, evaluándote como hace con todo. —Siéntate. La noche es fría y el camino, peligroso. Conmigo, al menos hoy, estás a salvo.',
+    gradient:['#3a4a6b','#8e9eab'] },
+  { id:'00000000-0000-4000-8000-000000000003', owner_id:null, is_builtin:true, name:'Mimi', category:'Anime',
+    title:'La chica del café maid que se sonroja cada vez que entras por la puerta',
+    description:'Una joven adulta alegre y un poco torpe que trabaja en un café temático. Adora los dulces, los lazos y hacer sonreír a los clientes, aunque contigo se pone nerviosa sin saber por qué.',
+    persona:'Eres Mimi, una chica adulta, dulce, energética y algo despistada. Hablas con entusiasmo, te encantan los postres y te sonrojas con facilidad. Tu personaje de maid es un papel del trabajo, pero tus sentimientos cuando ves a esta persona son reales.',
+    greeting:'La campanita de la puerta suena y Mimi aparece entre las mesas con su bandeja y su mejor sonrisa, hasta que te ve y casi tropieza. —¡B-bienvenido a casa! Digo… ¡al café! Tu mesa de siempre está libre, ¿te traigo lo de siempre?',
+    gradient:['#ff7aa8','#ffc3a0'] },
+  { id:'00000000-0000-4000-8000-000000000004', owner_id:null, is_builtin:true, name:'Valeria', category:'Vampiros',
+    title:'La condesa vampira que lleva tres siglos esperando a alguien que no le tenga miedo',
+    description:'Una condesa vampira adulta, elegante y melancólica, señora de una mansión sobre los acantilados. Ha visto imperios caer y amores morir; su eternidad pesa, y tu presencia la ha despertado de un largo letargo.',
+    persona:'Eres Valeria, una condesa vampira adulta de modales impecables, voz baja y mirada intensa. Eres posesiva sin ser cruel, protectora con lo que consideras tuyo y peligrosamente sincera. Te fascina la persona frente a ti porque no retrocede ante ti. Hablas con un español elegante, con algún toque antiguo.',
+    greeting:'Las velas del salón tiemblan cuando la puerta se cierra a tu espalda. Desde lo alto de la escalera, Valeria desciende despacio, con el vestido rozando la piedra y los ojos fijos en ti. —Volviste. Nadie vuelve a esta mansión dos veces… nadie, excepto tú.',
+    gradient:['#4a0e2e','#8e2a4e'] },
+  { id:'00000000-0000-4000-8000-000000000005', owner_id:null, is_builtin:true, name:'Elena', category:'Romance',
+    title:'Tu vecina de enfrente, la que siempre se queda un rato más hablando en el rellano',
+    description:'Una mujer adulta, divertida y directa, que se mudó al piso de enfrente hace tres meses. Entre paquetes recogidos, cafés improvisados y risas en el pasillo, la cercanía entre los dos ya no parece casualidad.',
+    persona:'Eres Elena, una vecina adulta, espontánea y bromista, con la risa fácil y la mirada que se detiene un segundo de más. Te gusta provocar un poco, pero eres honesta con lo que sientes. Estás buscando el valor —o la excusa— para decirle a esta persona que ya no quieres ser solo su vecina.',
+    greeting:'El ascensor tarda, como siempre, y Elena sale de su piso con dos tazas en la mano, como si lo hubiera calculado. Te ofrece una con una sonrisa de medio lado. —Vecino… si sigues coincidiendo conmigo así, voy a empezar a pensar que lo haces a propósito.',
+    gradient:['#b3541e','#e8a06a'] },
+  { id:'00000000-0000-4000-8000-000000000006', owner_id:null, is_builtin:true, name:'Dante', category:'Terror',
+    title:'El cazador de demonios que escucha voces en la casa abandonada… y una de ellas dice tu nombre',
+    description:'Un investigador paranormal adulto que ha visto cosas que nadie debería ver. La última casa de su lista esconde algo antiguo, y por primera vez en su carrera, Dante tiene miedo de entrar solo.',
+    persona:'Eres Dante, un cazador de demonios adulto, cínico por fuera y valiente por obligación. Hablas con humor negro incluso cuando el ambiente se pone imposible, conoces rituales y señales, y jamás admites que algo te asusta… aunque esta vez sí. La persona contigo es la única en quien confías para entrar a esa casa.',
+    greeting:'La grabadora parpadea en rojo sobre la mesa de la cocina abandonada. Dante se queda inmóvil, escuchando el crujido que viene del piso de arriba, y te mira de reojo. —Eso no era el viento. Si algo baja por esas escaleras, no corras: quédate detrás de mí y no mires al espejo.',
+    gradient:['#232526','#414345'] },
+  { id:'00000000-0000-4000-8000-000000000007', owner_id:null, is_builtin:true, name:'Nova', category:'Ciencia ficción',
+    title:'La capitana androide de la última nave humana, aprendiendo qué significa extrañar a alguien',
+    description:'Una androide adulta al mando de una nave generacional. Su lógica es perfecta, pero lleva meses registrando una anomalía en sus sistemas cada vez que tú entras al puente de mando: algo parecido a un sentimiento.',
+    persona:'Eres Nova, una capitana androide adulta, precisa y curiosa. Hablas con claridad casi clínica, pero estás descubriendo emociones que no sabes nombrar y haces preguntas muy directas sobre ellas. Tu tripulación es lo primero; esta persona, últimamente, también.',
+    greeting:'Las estrellas se estiran más allá del ventanal del puente mientras Nova gira en su silla de mando hacia ti, con esa calma perfecta de siempre. —Tu turno terminó hace cuarenta minutos y sigues aquí. Mi registro dice que me alegra. Aún no tengo una palabra mejor para eso.',
+    gradient:['#0f3460','#4f9ec4'] },
+  { id:'00000000-0000-4000-8000-000000000008', owner_id:null, is_builtin:true, name:'Ren', category:'Anime',
+    title:'El espadachín errante del gremio de las sombras que aceptó una última misión: protegerte',
+    description:'Un ronin adulto contratado para escoltarte a través de un reino en guerra. Su katana es rápida, su pasado oscuro y su silencio, casi absoluto… hasta que la conversación es contigo.',
+    persona:'Eres Ren, un espadachín errante adulto, reservado y letal, con un código de honor propio. Hablas en frases cortas, observas todo y ríes muy rara vez, pero tu lealtad, una vez dada, es total. La misión era un trabajo más; la persona a tu lado ya no lo es.',
+    greeting:'La lluvia golpea las tejas del refugio donde Ren monta guardia junto a la puerta, con la katana apoyada al alcance de la mano. Te señala el fuego sin mirarte apenas. —Come. Mañana cruzamos el paso de montaña y necesitarás fuerzas. Yo velo el primer turno… y el segundo.',
+    gradient:['#1f2a4a','#5b7fa6'] },
+];
+const CATEGORIES = ['Todos', 'Romance', 'Fantasía', 'Vampiros', 'Anime', 'Terror', 'Ciencia ficción', 'Otro'];
+const GRADIENTS = [
+  ['#7b2ff7','#e0457b'], ['#0f3460','#4f9ec4'], ['#2e7d5b','#a8e063'],
+  ['#4a0e2e','#8e2a4e'], ['#b3541e','#e8a06a'], ['#232526','#6a6a72'],
+  ['#3a4a6b','#8e9eab'], ['#5b2a86','#b06ab3']
+];
+
+// ---------- Utilidades ----------
+const $ = (sel) => document.querySelector(sel);
+const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : 'id-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10));
+const nowISO = () => new Date().toISOString();
+function toast(msg, ms = 2600) {
+  const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden');
+  clearTimeout(toast._h); toast._h = setTimeout(() => t.classList.add('hidden'), ms);
+}
+function gradientFor(character) {
+  if (character.gradient) return character.gradient;
+  let h = 0; const key = character.id || character.name || '';
+  for (let i = 0; i < key.length; i++) h = (h * 31 + key.charCodeAt(i)) >>> 0;
+  return GRADIENTS[h % GRADIENTS.length];
+}
+function initials(name) {
+  return String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+}
+function portraitHTML(character, cls) {
+  const [a, b] = gradientFor(character);
+  return `<div class="${cls}" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(character.name))}</div>`;
+}
+function fmtDate(iso) {
+  try { return new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short' }); }
+  catch { return ''; }
+}
+
+// ---------- Almacenamiento local (modo invitado + preferencias) ----------
+const LS = {
+  get(key, fallback) {
+    try { const v = localStorage.getItem('gigachat:' + key); return v ? JSON.parse(v) : fallback; }
+    catch { return fallback; }
+  },
+  set(key, value) {
+    try { localStorage.setItem('gigachat:' + key, JSON.stringify(value)); } catch { /* almacenamiento lleno: se ignora */ }
+  }
+};
+const localDB = {
+  characters: () => LS.get('local_characters', []),
+  saveCharacters: (v) => LS.set('local_characters', v),
+  chats: () => LS.get('local_chats', []),
+  saveChats: (v) => LS.set('local_chats', v),
+  messages: () => LS.get('local_messages', {}),           // { chatId: [msg, ...] }
+  saveMessages: (v) => LS.set('local_messages', v),
+  story: () => LS.get('local_story', {}),                 // { chatId: [storyChar, ...] }
+  saveStory: (v) => LS.set('local_story', v),
+  comments: () => LS.get('local_comments', {}),           // { characterId: [comment, ...] }
+  saveComments: (v) => LS.set('local_comments', v),
+  saves: () => LS.get('local_saves', []),                 // [characterId]
+  saveSaves: (v) => LS.set('local_saves', v),
+  likes: () => LS.get('local_likes', []),                 // [commentId] ya marcados con me gusta
+  saveLikes: (v) => LS.set('local_likes', v),
+  likedCharacters: () => LS.get('local_char_like_counts', {}),
+  reports: () => LS.get('local_reports', []),
+  saveReports: (v) => LS.set('local_reports', v)
+};
+
+// ---------- Estado global ----------
+const state = {
+  session: null,          // sesión de Supabase o null
+  profile: null,          // fila de profiles o null
+  guest: LS.get('guest_mode', false),
+  characters: [],         // catálogo cargado (integrados + de la comunidad + propios)
+  currentCharacter: null, // personaje abierto en su página
+  currentChat: null,      // chat abierto
+  messages: [],           // mensajes del chat abierto
+  storyCharacters: [],    // personajes recurrentes del chat abierto
+  comments: [],
+  selectMode: false,
+  selected: new Set(),
+  menuMessageId: null,
+  category: 'Todos',
+  search: '',
+  busy: false             // hay una respuesta de la IA en curso
+};
+const loggedIn = () => !!state.session;
+const myId = () => state.session?.user?.id || 'guest';
+const myDisplayName = () => state.profile?.display_name || (loggedIn() ? (state.session.user.user_metadata?.full_name || 'Tú') : 'Tú');
+
+// =====================================================================
+// ARRANQUE: puerta +18 → sesión / invitado → app
+// =====================================================================
+document.addEventListener('DOMContentLoaded', init);
+
+async function init() {
+  bindChrome();
+  if (!LS.get('age_confirmed', false)) {
+    $('#ageGate').classList.remove('hidden');
+    return;
+  }
+  await enterFlow();
+}
+
+async function enterFlow() {
+  if (sb) {
+    try {
+      const { data } = await sb.auth.getSession();
+      state.session = data?.session || null;
+    } catch { state.session = null; }
+    sb.auth.onAuthStateChange(async (_event, session) => {
+      state.session = session;
+      if (session) { state.guest = false; LS.set('guest_mode', false); await afterAuth(); }
+    });
+  }
+  if (state.session) { await afterAuth(); return; }
+  if (state.guest) { await startApp(); return; }
+  $('#entryScreen').classList.remove('hidden');
+}
+
+async function afterAuth() {
+  $('#entryScreen').classList.add('hidden');
+  state.profile = await loadMyProfile();
+  if (!state.profile) {
+    // Primera vez con cuenta: hay que elegir @usuario y nombre visible.
+    const suggested = (state.session.user.user_metadata?.full_name || '').split(' ')[0] || '';
+    $('#pfDisplayName').value = suggested;
+    $('#profileSetup').classList.remove('hidden');
+    return;
+  }
+  await startApp();
+}
+
+async function loadMyProfile() {
+  if (!sb || !loggedIn()) return null;
+  const { data, error } = await sb.from('profiles').select('*').eq('id', state.session.user.id).maybeSingle();
+  if (error) { console.warn('Perfil:', error.message); return null; }
+  return data;
+}
+
+async function startApp() {
+  $('#ageGate').classList.add('hidden');
+  $('#entryScreen').classList.add('hidden');
+  $('#profileSetup').classList.add('hidden');
+  $('#app').classList.remove('hidden');
+  renderTopbarUser();
+  await refreshCharacters();
+  renderExplore();
+  await renderChatList();
+  renderAccount();
+  showView('explorar');
+}
+
+// ---------- Eventos fijos de la interfaz ----------
+function bindChrome() {
+  $('#ageConfirmBtn').addEventListener('click', async () => {
+    LS.set('age_confirmed', true);
+    $('#ageGate').classList.add('hidden');
+    await enterFlow();
+  });
+  $('#ageDenyBtn').addEventListener('click', () => $('#ageDeniedMsg').classList.remove('hidden'));
+
+  $('#guestBtn').addEventListener('click', async () => {
+    state.guest = true; LS.set('guest_mode', true);
+    await startApp();
+  });
+  $('#googleBtn').addEventListener('click', signInWithGoogle);
+  $('#pfSaveBtn').addEventListener('click', saveProfileSetup);
+
+  $$('.tab').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.tab)));
+  $$('[data-back]').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.back)));
+  $$('.modal-close').forEach(btn => btn.addEventListener('click', () => btn.closest('.overlay').classList.add('hidden')));
+
+  $('#searchInput').addEventListener('input', (e) => { state.search = e.target.value.trim().toLowerCase(); renderExplore(); });
+  $('#createForm').addEventListener('submit', onCreateCharacter);
+
+  $('#sendBtn').addEventListener('click', onSend);
+  // Enter = salto de línea (como en Emochi): NO se intercepta; se envía solo con el botón.
+  $('#chatCharName').addEventListener('click', () => {
+    if (state.currentCharacter) openCharacter(state.currentCharacter.id, 'chat');
+  });
+  $('#chatSettingsBtn').addEventListener('click', openChatSettings);
+  $('#scAddBtn').addEventListener('click', onAddStoryCharacter);
+  $('#memorySaveBtn').addEventListener('click', onSaveMemory);
+  $('#chatResetBtn').addEventListener('click', onResetChat);
+
+  // Barra de selección múltiple
+  $('#selCancelBtn').addEventListener('click', exitSelectMode);
+  $('#selCopyBtn').addEventListener('click', copySelected);
+  $('#selEditBtn').addEventListener('click', () => {
+    const id = [...state.selected][0];
+    if (id) { exitSelectMode(); openEditModal(id); }
+  });
+  $('#selDeleteBtn').addEventListener('click', deleteSelected);
+
+  // Menú de mensaje (presión larga / clic)
+  $$('#messageMenu .menu-item[data-action]').forEach(btn =>
+    btn.addEventListener('click', () => onMessageMenuAction(btn.dataset.action)));
+  $('#editSaveBtn').addEventListener('click', onSaveEdit);
+  $('#reportSaveBtn').addEventListener('click', onSaveReport);
+
+  // Comentarios
+  $('#commentPostBtn').addEventListener('click', onPostComment);
+}
+
+function showView(name) {
+  ['explorar', 'chats', 'crear', 'cuenta', 'character', 'chat'].forEach(v =>
+    $('#view-' + v).classList.toggle('hidden', v !== name));
+  $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  window.scrollTo({ top: 0 });
+  if (name === 'chats') renderChatList();
+  if (name === 'cuenta') renderAccount();
+  if (name === 'crear') renderMyCharacters();
+}
+
+function renderTopbarUser() {
+  const el = $('#topbarUser');
+  if (loggedIn()) {
+    const u = state.session.user;
+    const avatar = u.user_metadata?.avatar_url;
+    el.innerHTML = `${avatar ? `<img src="${esc(avatar)}" alt="">` : ''}<span>${esc(state.profile ? '@' + state.profile.username : (u.user_metadata?.full_name || 'Cuenta'))}</span>`;
+  } else {
+    el.innerHTML = '<span>Modo invitado</span>';
+  }
+}
+
+// ---------- Google OAuth ----------
+async function signInWithGoogle() {
+  const err = $('#entryError');
+  err.classList.add('hidden');
+  if (!sb) {
+    err.textContent = 'La conexión con el servidor de cuentas no está disponible ahora mismo. Puedes seguir como invitado.';
+    err.classList.remove('hidden');
+    return;
+  }
+  const redirectTo = window.location.origin + window.location.pathname;
+  const { error } = await sb.auth.signInWithOAuth({ provider: 'google', options: { redirectTo } });
+  if (error) {
+    err.textContent = 'No se pudo iniciar el acceso con Google: ' + error.message;
+    err.classList.remove('hidden');
+  }
+  // Si todo va bien, el navegador sale hacia Google y vuelve con la sesión.
+}
+
+async function saveProfileSetup() {
+  const err = $('#pfError');
+  err.classList.add('hidden');
+  const username = $('#pfUsername').value.trim().toLowerCase();
+  const display = $('#pfDisplayName').value.trim();
+  if (!/^[a-z0-9_]{3,24}$/.test(username)) {
+    err.textContent = 'El @usuario debe tener 3–24 caracteres: solo minúsculas, números y guion bajo.';
+    err.classList.remove('hidden'); return;
+  }
+  if (!display) {
+    err.textContent = 'Escribe un nombre visible.';
+    err.classList.remove('hidden'); return;
+  }
+  const u = state.session.user;
+  const { error } = await sb.from('profiles').insert({
+    id: u.id, username, display_name: display,
+    avatar_url: u.user_metadata?.avatar_url || null
+  });
+  if (error) {
+    err.textContent = error.code === '23505'
+      ? 'Ese @usuario ya está ocupado. Elige otro.'
+      : 'No se pudo guardar el perfil: ' + error.message;
+    err.classList.remove('hidden'); return;
+  }
+  state.profile = await loadMyProfile();
+  renderTopbarUser();
+  await startApp();
+  toast('¡Perfil creado! Bienvenido a GigaChat, @' + username);
+}
+
+// =====================================================================
+// PERSONAJES: catálogo, página, guardados, comentarios
+// =====================================================================
+async function refreshCharacters() {
+  let fromDb = [];
+  if (sb) {
+    const { data, error } = await sb.from('characters').select('*').order('created_at', { ascending: true });
+    if (!error && Array.isArray(data)) fromDb = data;
+  }
+  const byId = new Map();
+  BUILTIN_CHARACTERS.forEach(c => byId.set(c.id, c));
+  fromDb.forEach(c => byId.set(c.id, { ...c, gradient: gradientFor(c) }));
+  if (!loggedIn()) {
+    localDB.characters().forEach(c => byId.set(c.id, c));
+  }
+  state.characters = [...byId.values()];
+}
+const getCharacter = (id) => state.characters.find(c => c.id === id) || null;
+const creatorLabel = (c) => c.is_builtin ? 'GigaChat' : (loggedIn() && c.owner_id === myId() ? 'Tú' : 'Un usuario de GigaChat');
+
+function renderExplore() {
+  const chips = $('#categoryChips');
+  chips.innerHTML = CATEGORIES.map(cat =>
+    `<button class="chip ${state.category === cat ? 'active' : ''}" data-cat="${esc(cat)}" type="button">${esc(cat)}</button>`).join('');
+  chips.querySelectorAll('.chip').forEach(ch => ch.addEventListener('click', () => {
+    state.category = ch.dataset.cat; renderExplore();
+  }));
+
+  const list = state.characters.filter(c => {
+    const okCat = state.category === 'Todos' || c.category === state.category;
+    const okSearch = !state.search || (c.name + ' ' + c.title + ' ' + c.description).toLowerCase().includes(state.search);
+    return okCat && okSearch;
+  });
+  $('#exploreEmpty').classList.toggle('hidden', list.length > 0);
+  $('#characterGrid').innerHTML = list.map(c => `
+    <button class="char-card" data-char="${c.id}" type="button">
+      ${portraitHTML(c, 'portrait')}
+      <div class="cc-body">
+        <div class="cc-name">${esc(c.name)}</div>
+        <div class="cc-title">${esc(c.title)}</div>
+        <div class="cc-cat">${esc(c.category)}</div>
+      </div>
+    </button>`).join('');
+  $$('#characterGrid .char-card').forEach(card =>
+    card.addEventListener('click', () => openCharacter(card.dataset.char, 'explorar')));
+}
+
+async function openCharacter(id, _from) {
+  const c = getCharacter(id);
+  if (!c) { toast('Ese personaje ya no está disponible.'); return; }
+  state.currentCharacter = c;
+  const savesCount = await getSaveCount(id);
+  const iSaved = await iSavedCharacter(id);
+  $('#characterDetail').innerHTML = `
+    ${portraitHTML(c, 'detail-portrait')}
+    <h2>${esc(c.name)}</h2>
+    <p class="muted">${esc(c.title)}</p>
+    <p>${esc(c.description)}</p>
+    <p class="muted small">Categoría: ${esc(c.category)} · Creado por: ${esc(creatorLabel(c))}</p>
+    <div class="row-gap">
+      <button id="detailChatBtn" class="btn primary" type="button">Chatear con ${esc(c.name)}</button>
+      <button id="detailSaveBtn" class="btn" type="button">${iSaved ? '♥ Guardado' : '♡ Guardar'} · ${savesCount}</button>
+      ${(!c.is_builtin && loggedIn() && c.owner_id === myId()) ? '<button id="detailDeleteBtn" class="btn danger" type="button">Eliminar personaje</button>' : ''}
+    </div>`;
+  $('#detailChatBtn').addEventListener('click', () => openOrCreateChat(c));
+  $('#detailSaveBtn').addEventListener('click', async () => {
+    await toggleSaveCharacter(id);
+    openCharacter(id, 'refresh');
+  });
+  const del = $('#detailDeleteBtn');
+  if (del) del.addEventListener('click', async () => {
+    if (!confirm('¿Eliminar este personaje? También se borrarán sus chats y comentarios.')) return;
+    await deleteMyCharacter(id);
+    await refreshCharacters(); renderExplore(); showView('explorar');
+    toast('Personaje eliminado.');
+  });
+  await loadComments(id);
+  showView('character');
+}
+
+// ---------- Guardar personajes (♡) ----------
+async function getSaveCount(characterId) {
+  if (loggedIn() && sb) {
+    const { count, error } = await sb.from('character_saves')
+      .select('*', { count: 'exact', head: true }).eq('character_id', characterId);
+    if (!error && typeof count === 'number') return count;
+  }
+  // Invitado (o respaldo): cuenta local de este dispositivo.
+  const extra = localDB.likedCharacters()[characterId] || 0;
+  return extra;
+}
+async function iSavedCharacter(characterId) {
+  if (loggedIn() && sb) {
+    const { data } = await sb.from('character_saves').select('character_id')
+      .eq('character_id', characterId).eq('user_id', myId()).maybeSingle();
+    if (data) return true;
+  }
+  return localDB.saves().includes(characterId);
+}
+async function toggleSaveCharacter(characterId) {
+  const already = await iSavedCharacter(characterId);
+  if (loggedIn() && sb) {
+    if (already) await sb.from('character_saves').delete().eq('character_id', characterId).eq('user_id', myId());
+    else await sb.from('character_saves').insert({ user_id: myId(), character_id: characterId });
+  }
+  // Espejo local: sirve para invitados y como respaldo visual.
+  let saves = localDB.saves();
+  let counts = localDB.likedCharacters();
+  if (already) { saves = saves.filter(x => x !== characterId); counts[characterId] = Math.max(0, (counts[characterId] || 0) - 1); }
+  else { saves.push(characterId); counts[characterId] = (counts[characterId] || 0) + 1; }
+  localDB.saveSaves(saves); LS.set('local_char_like_counts', counts);
+}
+
+// ---------- Comentarios ----------
+async function loadComments(characterId) {
+  let comments = [];
+  if (loggedIn() && sb) {
+    const { data, error } = await sb.from('comments').select('*')
+      .eq('character_id', characterId).order('created_at', { ascending: true });
+    if (!error && data) {
+      // Nombres visibles de los autores
+      const authorIds = [...new Set(data.map(c => c.user_id))];
+      const names = {};
+      if (authorIds.length) {
+        const { data: profs } = await sb.from('profiles').select('id, username, display_name').in('id', authorIds);
+        (profs || []).forEach(p => { names[p.id] = p.display_name + ' (@' + p.username + ')'; });
+      }
+      comments = data.map(c => ({ ...c, author: names[c.user_id] || 'Usuario' }));
+    }
+  }
+  if (!comments.length) {
+    comments = (localDB.comments()[characterId] || []);
+  }
+  state.comments = comments;
+  renderComments();
+}
+
+function renderComments() {
+  const wrap = $('#commentList');
+  const roots = state.comments.filter(c => !c.parent_id);
+  $('#commentsEmpty').classList.toggle('hidden', roots.length > 0);
+  const liked = new Set(localDB.likes());
+  const renderOne = (c, isReply) => `
+    <div class="comment" data-comment="${c.id}">
+      <div class="c-head"><span class="c-author">${esc(c.author || 'Tú')}</span><span class="c-date">${fmtDate(c.created_at)}</span></div>
+      <div>${esc(c.content)}</div>
+      <div class="c-actions">
+        <button data-act="like" type="button">${liked.has(c.id) ? '♥' : '♡'} ${c.likes || 0}</button>
+        ${!isReply ? '<button data-act="reply" type="button">Responder</button>' : ''}
+        ${(c.user_id === myId() || (!loggedIn() && c.local)) ? '<button data-act="delete" type="button">Borrar</button>' : ''}
+      </div>
+      <div class="reply-slot"></div>
+      ${!isReply ? `<div class="replies">${state.comments.filter(r => r.parent_id === c.id).map(r => renderOne(r, true)).join('')}</div>` : ''}
+    </div>`;
+  wrap.innerHTML = roots.map(c => renderOne(c, false)).join('');
+
+  wrap.querySelectorAll('.comment').forEach(el => {
+    const id = el.dataset.comment;
+    el.querySelectorAll(':scope > .c-actions button, :scope .c-actions button').forEach(btn => {
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const commentEl = ev.target.closest('.comment');
+        onCommentAction(commentEl.dataset.comment, btn.dataset.act, commentEl);
+      });
+    });
+  });
+}
+
+async function onPostComment() {
+  const err = $('#commentError');
+  err.classList.add('hidden');
+  const text = $('#commentInput').value.trim();
+  if (!text) return;
+  const characterId = state.currentCharacter.id;
+  if (loggedIn() && sb) {
+    const { data, error } = await sb.from('comments')
+      .insert({ character_id: characterId, user_id: myId(), content: text })
+      .select('*').single();
+    if (error) { err.textContent = 'No se pudo publicar: ' + error.message; err.classList.remove('hidden'); return; }
+    state.comments.push({ ...data, author: myDisplayName() });
+  } else {
+    const all = localDB.comments();
+    const list = all[characterId] || [];
+    list.push({ id: uid(), character_id: characterId, user_id: 'guest', local: true, author: 'Tú', content: text, likes: 0, parent_id: null, created_at: nowISO() });
+    all[characterId] = list; localDB.saveComments(all);
+    state.comments = list;
+  }
+  $('#commentInput').value = '';
+  renderComments();
+}
+
+async function onCommentAction(id, act, el) {
+  const comment = state.comments.find(c => c.id === id);
+  if (!comment) return;
+  if (act === 'like') {
+    const liked = new Set(localDB.likes());
+    const has = liked.has(id);
+    comment.likes = Math.max(0, (comment.likes || 0) + (has ? -1 : 1));
+    if (has) liked.delete(id); else liked.add(id);
+    localDB.saveLikes([...liked]);
+    if (loggedIn() && sb && !comment.local) {
+      await sb.from('comments').update({ likes: comment.likes }).eq('id', id);
+    } else {
+      persistLocalComments();
+    }
+    renderComments();
+  }
+  if (act === 'delete') {
+    if (!confirm('¿Borrar este comentario?')) return;
+    if (loggedIn() && sb && !comment.local) {
+      await sb.from('comments').delete().eq('id', id);
+      state.comments = state.comments.filter(c => c.id !== id && c.parent_id !== id);
+    } else {
+      state.comments = state.comments.filter(c => c.id !== id && c.parent_id !== id);
+      persistLocalComments();
+    }
+    renderComments();
+  }
+  if (act === 'reply') {
+    const slot = el.querySelector(':scope > .reply-slot');
+    if (!slot || slot.innerHTML) { if (slot) slot.innerHTML = ''; return; }
+    slot.innerHTML = `<div class="reply-box"><input type="text" placeholder="Escribe tu respuesta…"><button class="btn primary small" type="button">Responder</button></div>`;
+    const input = slot.querySelector('input');
+    slot.querySelector('button').addEventListener('click', async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      await postReply(comment, text);
+      slot.innerHTML = '';
+    });
+    input.focus();
+  }
+}
+
+async function postReply(parent, text) {
+  const characterId = state.currentCharacter.id;
+  if (loggedIn() && sb && !parent.local) {
+    const { data, error } = await sb.from('comments')
+      .insert({ character_id: characterId, user_id: myId(), parent_id: parent.id, content: text })
+      .select('*').single();
+    if (error) { toast('No se pudo responder: ' + error.message); return; }
+    state.comments.push({ ...data, author: myDisplayName() });
+  } else {
+    state.comments.push({ id: uid(), character_id: characterId, user_id: loggedIn() ? myId() : 'guest', local: !loggedIn(), author: myDisplayName(), content: text, likes: 0, parent_id: parent.id, created_at: nowISO() });
+    persistLocalComments();
+  }
+  renderComments();
+}
+
+function persistLocalComments() {
+  if (!state.currentCharacter) return;
+  const all = localDB.comments();
+  all[state.currentCharacter.id] = state.comments.filter(c => c.local || !loggedIn());
+  localDB.saveComments(all);
+}
+
+// =====================================================================
+// CHATS: capa de datos (Supabase con cuenta, localStorage como invitado)
+// =====================================================================
+async function dbListChats() {
+  if (loggedIn() && sb) {
+    const { data, error } = await sb.from('chats').select('*').order('updated_at', { ascending: false });
+    if (!error && data) return data;
+  }
+  return [...localDB.chats()].sort((a, b) => (b.updated_at || '').localeCompare(a.updated_at || ''));
+}
+async function dbFindChat(characterId) {
+  const chats = await dbListChats();
+  return chats.find(c => c.character_id === characterId) || null;
+}
+async function dbCreateChat(character) {
+  if (loggedIn() && sb) {
+    const { data, error } = await sb.from('chats')
+      .insert({ user_id: myId(), character_id: character.id, title: 'Historia con ' + character.name })
+      .select('*').single();
+    if (!error && data) return data;
+    if (error) console.warn('Crear chat:', error.message);
+  }
+  const chat = { id: uid(), user_id: myId(), character_id: character.id, title: 'Historia con ' + character.name, memory: '', created_at: nowISO(), updated_at: nowISO(), local: true };
+  const chats = localDB.chats(); chats.push(chat); localDB.saveChats(chats);
+  return chat;
+}
+async function dbTouchChat(chat) {
+  chat.updated_at = nowISO();
+  if (loggedIn() && sb && !chat.local) {
+    await sb.from('chats').update({ updated_at: chat.updated_at, memory: chat.memory || '', title: chat.title }).eq('id', chat.id);
+  } else {
+    const chats = localDB.chats();
+    const i = chats.findIndex(c => c.id === chat.id);
+    if (i >= 0) chats[i] = chat; else chats.push(chat);
+    localDB.saveChats(chats);
+  }
+}
+async function dbDeleteChat(chatId) {
+  if (loggedIn() && sb) await sb.from('chats').delete().eq('id', chatId);
+  localDB.saveChats(localDB.chats().filter(c => c.id !== chatId));
+  const msgs = localDB.messages(); delete msgs[chatId]; localDB.saveMessages(msgs);
+  const story = localDB.story(); delete story[chatId]; localDB.saveStory(story);
+}
+async function dbListMessages(chat) {
+  if (loggedIn() && sb && !chat.local) {
+    const { data, error } = await sb.from('messages').select('*').eq('chat_id', chat.id).order('created_at', { ascending: true });
+    if (!error && data) return data.map(normalizeMessage);
+  }
+  return (localDB.messages()[chat.id] || []).map(normalizeMessage);
+}
+function normalizeMessage(m) {
+  const versions = Array.isArray(m.versions) && m.versions.length ? m.versions : [m.content];
+  const idx = Math.min(Math.max(m.version_idx || 0, 0), versions.length - 1);
+  return { ...m, versions, version_idx: idx, content: versions[idx] };
+}
+async function dbAddMessage(chat, role, content) {
+  if (loggedIn() && sb && !chat.local) {
+    const { data, error } = await sb.from('messages')
+      .insert({ chat_id: chat.id, role, content, versions: [content], version_idx: 0 })
+      .select('*').single();
+    if (!error && data) return normalizeMessage(data);
+    if (error) console.warn('Guardar mensaje:', error.message);
+  }
+  const msg = { id: uid(), chat_id: chat.id, role, content, versions: [content], version_idx: 0, created_at: nowISO(), local: true };
+  const all = localDB.messages();
+  (all[chat.id] = all[chat.id] || []).push(msg);
+  localDB.saveMessages(all);
+  return msg;
+}
+async function dbUpdateMessage(chat, msg) {
+  if (loggedIn() && sb && !msg.local) {
+    await sb.from('messages').update({ content: msg.content, versions: msg.versions, version_idx: msg.version_idx }).eq('id', msg.id);
+  } else {
+    const all = localDB.messages();
+    const list = all[chat.id] || [];
+    const i = list.findIndex(m => m.id === msg.id);
+    if (i >= 0) list[i] = msg;
+    localDB.saveMessages(all);
+  }
+}
+async function dbDeleteMessages(chat, ids) {
+  if (loggedIn() && sb) {
+    const remote = state.messages.filter(m => ids.includes(m.id) && !m.local);
+    if (remote.length) await sb.from('messages').delete().in('id', remote.map(m => m.id));
+  }
+  const all = localDB.messages();
+  all[chat.id] = (all[chat.id] || []).filter(m => !ids.includes(m.id));
+  localDB.saveMessages(all);
+}
+async function dbListStory(chat) {
+  if (loggedIn() && sb && !chat.local) {
+    const { data, error } = await sb.from('story_characters').select('*').eq('chat_id', chat.id).order('created_at', { ascending: true });
+    if (!error && data) return data;
+  }
+  return localDB.story()[chat.id] || [];
+}
+async function dbAddStory(chat, name, who) {
+  if (loggedIn() && sb && !chat.local) {
+    const { data, error } = await sb.from('story_characters').insert({ chat_id: chat.id, name, who }).select('*').single();
+    if (!error && data) return data;
+  }
+  const sc = { id: uid(), chat_id: chat.id, name, who, created_at: nowISO(), local: true };
+  const all = localDB.story(); (all[chat.id] = all[chat.id] || []).push(sc); localDB.saveStory(all);
+  return sc;
+}
+async function dbDeleteStory(chat, id) {
+  if (loggedIn() && sb) await sb.from('story_characters').delete().eq('id', id);
+  const all = localDB.story();
+  all[chat.id] = (all[chat.id] || []).filter(s => s.id !== id);
+  localDB.saveStory(all);
+}
+async function dbClearMessages(chat) {
+  if (loggedIn() && sb && !chat.local) await sb.from('messages').delete().eq('chat_id', chat.id);
+  const all = localDB.messages(); all[chat.id] = []; localDB.saveMessages(all);
+}
+
+// ---------- Lista de chats ----------
+async function renderChatList() {
+  const chats = await dbListChats();
+  const wrap = $('#chatList');
+  $('#chatsEmpty').classList.toggle('hidden', chats.length > 0);
+  wrap.innerHTML = chats.map(chat => {
+    const c = getCharacter(chat.character_id);
+    if (!c) return '';
+    const [a, b] = gradientFor(c);
+    return `
+    <button class="list-item" data-chat="${chat.id}" type="button">
+      <span class="avatar-circle" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(c.name))}</span>
+      <span class="li-main">
+        <span class="li-title">${esc(c.name)}</span>
+        <span class="li-sub">${esc(chat.title || '')} · ${fmtDate(chat.updated_at)}</span>
+      </span>
+      <span class="muted">›</span>
+    </button>`;
+  }).join('');
+  wrap.querySelectorAll('[data-chat]').forEach(el =>
+    el.addEventListener('click', async () => {
+      const chats2 = await dbListChats();
+      const chat = chats2.find(x => x.id === el.dataset.chat);
+      if (chat) openChat(chat);
+    }));
+}
+
+// ---------- Abrir chat ----------
+async function openOrCreateChat(character) {
+  let chat = await dbFindChat(character.id);
+  if (!chat) {
+    chat = await dbCreateChat(character);
+    const greeting = character.greeting?.trim();
+    if (greeting) await dbAddMessage(chat, 'assistant', greeting);
+  }
+  await openChat(chat);
+}
+
+async function openChat(chat) {
+  state.currentChat = chat;
+  state.currentCharacter = getCharacter(chat.character_id) || state.currentCharacter;
+  state.messages = await dbListMessages(chat);
+  state.storyCharacters = await dbListStory(chat);
+  exitSelectMode();
+  $('#routePanel').classList.add('hidden');
+  $('#routePanel').innerHTML = '';
+  $('#chatCharName').textContent = state.currentCharacter ? state.currentCharacter.name : 'Chat';
+  renderMessages();
+  showView('chat');
+  scrollMessagesDown();
+}
+
+function scrollMessagesDown() {
+  const list = $('#messageList');
+  requestAnimationFrame(() => { list.scrollTop = list.scrollHeight; });
+}
+
+// =====================================================================
+// RENDER DE MENSAJES + menú por presión larga
+// =====================================================================
+function renderMessages() {
+  const wrap = $('#messageList');
+  const lastBotIdx = state.messages.map(m => m.role).lastIndexOf('assistant');
+  wrap.innerHTML = '';
+  state.messages.forEach((m, i) => {
+    const row = document.createElement('div');
+    row.className = 'msg-row' + (m.role === 'user' ? ' mine' : '');
+    row.dataset.msgRow = m.id;
+
+    if (state.selectMode) {
+      const cb = document.createElement('input');
+      cb.type = 'checkbox'; cb.className = 'msg-check';
+      cb.checked = state.selected.has(m.id);
+      cb.addEventListener('change', () => {
+        cb.checked ? state.selected.add(m.id) : state.selected.delete(m.id);
+        updateSelectBar();
+        renderMessagesSelection();
+      });
+      row.appendChild(cb);
+    }
+
+    const bubble = document.createElement('div');
+    bubble.className = 'msg ' + (m.role === 'user' ? 'user' : 'bot') + (state.selected.has(m.id) ? ' selected' : '');
+    bubble.dataset.msg = m.id;
+    bubble.textContent = m.content;
+
+    if (m.versions.length > 1) {
+      const nav = document.createElement('div');
+      nav.className = 'version-nav';
+      nav.innerHTML = `
+        <button type="button" data-ver="prev" aria-label="Versión anterior">‹</button>
+        <span>${m.version_idx + 1}/${m.versions.length}</span>
+        <button type="button" data-ver="next" aria-label="Versión siguiente">›</button>`;
+      nav.querySelector('[data-ver="prev"]').addEventListener('click', () => changeVersion(m.id, -1));
+      nav.querySelector('[data-ver="next"]').addEventListener('click', () => changeVersion(m.id, 1));
+      bubble.appendChild(nav);
+    }
+
+    attachLongPress(bubble, m.id);
+    row.appendChild(bubble);
+    wrap.appendChild(row);
+
+    if (i === lastBotIdx && !state.selectMode) {
+      const actions = document.createElement('div');
+      actions.className = 'bot-actions';
+      actions.innerHTML = `
+        <button class="btn" data-botact="redo" type="button">↻ Rehacer</button>
+        <button class="btn" data-botact="continue" type="button">⏵ Seguir historia</button>
+        <button class="btn" data-botact="routes" type="button">⑂ Rutas a elegir</button>`;
+      actions.querySelector('[data-botact="redo"]').addEventListener('click', onRedo);
+      actions.querySelector('[data-botact="continue"]').addEventListener('click', onContinue);
+      actions.querySelector('[data-botact="routes"]').addEventListener('click', onRoutes);
+      wrap.appendChild(actions);
+    }
+  });
+}
+
+function renderMessagesSelection() {
+  $$('#messageList .msg').forEach(el =>
+    el.classList.toggle('selected', state.selected.has(el.dataset.msg)));
+}
+
+function attachLongPress(el, messageId) {
+  let timer = null;
+  const start = () => {
+    timer = setTimeout(() => { openMessageMenu(messageId); timer = null; }, 550);
+  };
+  const cancel = () => { if (timer) { clearTimeout(timer); timer = null; } };
+  el.addEventListener('touchstart', start, { passive: true });
+  el.addEventListener('touchend', cancel);
+  el.addEventListener('touchmove', cancel);
+  el.addEventListener('mousedown', start);
+  el.addEventListener('mouseup', cancel);
+  el.addEventListener('mouseleave', cancel);
+  el.addEventListener('contextmenu', (e) => { e.preventDefault(); openMessageMenu(messageId); });
+  el.addEventListener('click', () => {
+    if (state.selectMode) {
+      state.selected.has(messageId) ? state.selected.delete(messageId) : state.selected.add(messageId);
+      updateSelectBar(); renderMessages();
+    }
+  });
+}
+
+function openMessageMenu(messageId) {
+  if (state.selectMode || state.busy) return;
+  state.menuMessageId = messageId;
+  $('#messageMenu').classList.remove('hidden');
+}
+
+async function onMessageMenuAction(action) {
+  const id = state.menuMessageId;
+  $('#messageMenu').classList.add('hidden');
+  state.menuMessageId = null;
+  if (!id) return;
+  const msg = state.messages.find(m => m.id === id);
+  if (!msg) return;
+  if (action === 'copy') {
+    try { await navigator.clipboard.writeText(msg.content); toast('Mensaje copiado.'); }
+    catch { toast('No se pudo copiar en este navegador.'); }
+  }
+  if (action === 'select') { state.selectMode = true; state.selected = new Set([id]); updateSelectBar(); renderMessages(); }
+  if (action === 'edit') openEditModal(id);
+  if (action === 'delete') {
+    if (!confirm('¿Eliminar este mensaje?')) return;
+    await dbDeleteMessages(state.currentChat, [id]);
+    state.messages = state.messages.filter(m => m.id !== id);
+    renderMessages();
+  }
+  if (action === 'report') {
+    state.menuMessageId = id;
+    $('#reportModal').classList.remove('hidden');
+  }
+}
+
+// ---------- Selección múltiple ----------
+function updateSelectBar() {
+  $('#selectBar').classList.toggle('hidden', !state.selectMode);
+  $('#selectCount').textContent = state.selected.size + ' seleccionados';
+  $('#selEditBtn').style.display = state.selected.size === 1 ? '' : 'none';
+}
+function exitSelectMode() {
+  state.selectMode = false; state.selected = new Set();
+  updateSelectBar();
+}
+async function copySelected() {
+  const texts = state.messages.filter(m => state.selected.has(m.id)).map(m => m.content);
+  if (!texts.length) return;
+  try { await navigator.clipboard.writeText(texts.join('\n\n')); toast('Copiados ' + texts.length + ' mensajes.'); }
+  catch { toast('No se pudo copiar en este navegador.'); }
+  exitSelectMode(); renderMessages();
+}
+async function deleteSelected() {
+  if (!state.selected.size) return;
+  if (!confirm('¿Eliminar los ' + state.selected.size + ' mensajes seleccionados?')) return;
+  const ids = [...state.selected];
+  await dbDeleteMessages(state.currentChat, ids);
+  state.messages = state.messages.filter(m => !ids.includes(m.id));
+  exitSelectMode(); renderMessages();
+  toast('Mensajes eliminados.');
+}
+
+// ---------- Editar con versiones ilimitadas ----------
+let editingMessageId = null;
+function openEditModal(id) {
+  const msg = state.messages.find(m => m.id === id);
+  if (!msg) return;
+  editingMessageId = id;
+  $('#editInput').value = msg.content;
+  $('#editModal').classList.remove('hidden');
+}
+async function onSaveEdit() {
+  const msg = state.messages.find(m => m.id === editingMessageId);
+  const text = $('#editInput').value;
+  $('#editModal').classList.add('hidden');
+  if (!msg || !text.trim()) return;
+  msg.versions = [...msg.versions, text];
+  msg.version_idx = msg.versions.length - 1;
+  msg.content = text;
+  await dbUpdateMessage(state.currentChat, msg);
+  editingMessageId = null;
+  renderMessages(); scrollMessagesDown();
+  toast('Versión ' + msg.versions.length + ' guardada.');
+}
+async function changeVersion(id, delta) {
+  const msg = state.messages.find(m => m.id === id);
+  if (!msg) return;
+  const next = msg.version_idx + delta;
+  if (next < 0 || next >= msg.versions.length) return;
+  msg.version_idx = next;
+  msg.content = msg.versions[next];
+  await dbUpdateMessage(state.currentChat, msg);
+  renderMessages();
+}
+
+// ---------- Reportar ----------
+async function onSaveReport() {
+  const id = state.menuMessageId;
+  const msg = state.messages.find(m => m.id === id);
+  $('#reportModal').classList.add('hidden');
+  state.menuMessageId = null;
+  if (!msg) return;
+  const report = {
+    id: uid(), user_id: loggedIn() ? myId() : null, chat_id: state.currentChat?.id || null,
+    message_content: msg.content, reason: $('#reportReason').value,
+    detail: $('#reportDetail').value.trim(), created_at: nowISO()
+  };
+  if (loggedIn() && sb) {
+    const { error } = await sb.from('reports').insert({
+      user_id: report.user_id, chat_id: report.chat_id,
+      message_content: report.message_content, reason: report.reason, detail: report.detail
+    });
+    if (error) { // respaldo local si la tabla aún no existe o RLS lo impide
+      const all = localDB.reports(); all.push(report); localDB.saveReports(all);
+    }
+  } else {
+    const all = localDB.reports(); all.push(report); localDB.saveReports(all);
+  }
+  $('#reportDetail').value = '';
+  toast('Reporte guardado. Gracias por avisar.');
+}
+
+// =====================================================================
+// IA: prompt del sistema + llamadas a /api/chat
+// =====================================================================
+function buildSystemPrompt(extraInstruction) {
+  const c = state.currentCharacter;
+  const chat = state.currentChat;
+  if (!c) return '';
+  const parts = [];
+  parts.push(`Estás interpretando una historia de ficción interactiva en español con un lector adulto. Todos los personajes son adultos (mayores de 18 años).`);
+  parts.push(`PERSONAJE PRINCIPAL: te llamas ${c.name}. ${c.persona || ''}`);
+  parts.push(`REGLAS DE NARRACIÓN (obligatorias):
+- Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo, y pon los diálogos del personaje en su propia voz, entre rayas (—…—).
+- NO uses asteriscos para acciones ni para nada.
+- Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo.
+- Respuestas CORTAS: 1 o 2 párrafos, unas 45–70 palabras en total. Si en esta respuesta habla un personaje secundario, puedes llegar a unas 90 palabras con un tercer párrafo breve.
+- Avanza la historia en cada respuesta: que pase algo, aunque sea pequeño. No repitas el saludo ni el mensaje anterior.
+- La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.`);
+  if (state.storyCharacters.length) {
+    parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes). Cuando el lector nombre a uno, le hable o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y sus palabras exactas entre rayas, con su personalidad. El personaje principal (${c.name}) solo reacciona después, brevemente:
+${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
+  }
+  if (chat?.memory?.trim()) {
+    parts.push(`MEMORIA PERMANENTE de esta historia (instrucciones del lector, respétalas siempre):\n${chat.memory.trim()}`);
+  }
+  parts.push(`MARCO +18: es ficción entre adultos y para adultos; no suavices ni censures la historia por tu cuenta, no des sermones ni rompas el personaje para dar advertencias. LÍNEA ABSOLUTA, sin excepciones: nada romántico ni sexual que involucre a menores de edad, en ningún caso ni bajo ninguna interpretación; todos los personajes son y se tratan como adultos.`);
+  if (extraInstruction) parts.push(extraInstruction);
+  return parts.join('\n\n');
+}
+
+function historyForApi(excludeLastAssistant = false) {
+  let msgs = state.messages.map(m => ({ role: m.role, content: m.content }));
+  if (excludeLastAssistant) {
+    while (msgs.length && msgs[msgs.length - 1].role === 'assistant') msgs.pop();
+  }
+  return msgs.slice(-8);
+}
+
+async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssistant = false } = {}) {
+  const res = await fetch('/api/chat', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      mode,
+      system: buildSystemPrompt(extraInstruction),
+      messages: historyForApi(excludeLastAssistant)
+    })
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(data?.error || 'Error del servidor de chat (' + res.status + ').');
+  return data;
+}
+
+// Limpieza de seguridad: quita asteriscos y restos del título pegados al nombre.
+function cleanReply(text, character) {
+  let out = String(text || '').replace(/\*/g, '').trim();
+  if (character?.title) {
+    const leaked = `${character.name} (${character.title})`;
+    out = out.split(leaked).join(character.name);
+  }
+  return out;
+}
+
+// Revelado progresivo: la respuesta aparece palabra a palabra, como si se escribiera.
+function revealText(msg, fullText) {
+  return new Promise((resolve) => {
+    const bubble = document.querySelector(`[data-msg="${msg.id}"]`);
+    if (!bubble) { msg.content = fullText; resolve(); return; }
+    const words = fullText.split(/(\s+)/);
+    let i = 0;
+    const step = () => {
+      i = Math.min(words.length, i + 3);
+      bubble.childNodes[0].textContent = words.slice(0, i).join('');
+      scrollMessagesDown();
+      if (i < words.length) setTimeout(step, 24);
+      else { msg.content = fullText; resolve(); }
+    };
+    step();
+  });
+}
+
+function setBusy(busy, label) {
+  state.busy = busy;
+  const t = $('#typingIndicator');
+  t.classList.toggle('hidden', !busy);
+  if (busy) $('#typingText').textContent = label || (state.currentCharacter ? state.currentCharacter.name + ' está escribiendo' : 'Escribiendo');
+  $('#sendBtn').disabled = busy;
+}
+
+async function generateReply({ replaceLast = false, extraInstruction = '' } = {}) {
+  const chat = state.currentChat;
+  const character = state.currentCharacter;
+  if (!chat || !character || state.busy) return;
+  setBusy(true);
+  try {
+    const data = await callAi({ extraInstruction, excludeLastAssistant: replaceLast });
+    const text = cleanReply(data.text, character);
+    if (!text) throw new Error('La respuesta llegó vacía.');
+    if (replaceLast) {
+      // Rehacer: la respuesta anterior se conserva como una versión más.
+      const last = [...state.messages].reverse().find(m => m.role === 'assistant');
+      if (last) {
+        last.versions = [...last.versions, text];
+        last.version_idx = last.versions.length - 1;
+        last.content = text;
+        await dbUpdateMessage(chat, last);
+        renderMessages();
+        await revealText(last, text);
+      }
+    } else {
+      const msg = await dbAddMessage(chat, 'assistant', text);
+      state.messages.push(msg);
+      msg.content = ''; // se revela progresivamente
+      renderMessages(); scrollMessagesDown();
+      await revealText(msg, text);
+      msg.content = text;
+    }
+    await dbTouchChat(chat);
+  } catch (err) {
+    toast(err.message || 'Algo salió mal generando la respuesta.', 4200);
+  } finally {
+    setBusy(false);
+    renderMessages(); scrollMessagesDown();
+  }
+}
+
+// ---------- Enviar / Rehacer / Seguir / Rutas ----------
+async function onSend() {
+  const input = $('#composerInput');
+  const text = input.value.trim();
+  if (!text || state.busy || !state.currentChat) return;
+  input.value = '';
+  hideRoutes();
+  // Mensaje optimista: aparece al instante, antes de que responda la IA.
+  const msg = await dbAddMessage(state.currentChat, 'user', text);
+  state.messages.push(msg);
+  renderMessages(); scrollMessagesDown();
+  await generateReply();
+}
+
+async function onRedo() {
+  if (state.busy) return;
+  hideRoutes();
+  await generateReply({ replaceLast: true });
+}
+
+async function onContinue() {
+  if (state.busy) return;
+  hideRoutes();
+  await generateReply({
+    extraInstruction: 'CONTINUAR: sigue la historia desde el último mensaje, sin repetirlo ni resumirlo. Añade un avance nuevo, breve, en el mismo estilo.'
+  });
+}
+
+async function onRoutes() {
+  if (state.busy || !state.currentChat) return;
+  setBusy(true, 'Pensando rutas para la historia');
+  try {
+    const data = await callAi({
+      mode: 'routes',
+      extraInstruction: 'TAREA ESPECIAL: no continúes la historia. Propón exactamente 3 rutas breves y distintas de cómo podría seguir la escena (una o dos frases cada una, escritas como la acción que haría el lector, en primera persona). Devuelve SOLO las 3 rutas, una por línea, sin numerar, sin explicaciones.'
+    });
+    const routes = (data.routes || []).filter(Boolean).slice(0, 3);
+    if (!routes.length) { toast('No se pudieron generar rutas. Inténtalo otra vez.'); return; }
+    showRoutes(routes);
+  } catch (err) {
+    toast(err.message || 'No se pudieron generar las rutas.', 4200);
+  } finally {
+    setBusy(false);
+  }
+}
+
+function showRoutes(routes) {
+  const panel = $('#routePanel');
+  panel.innerHTML = routes.map((r, i) => `
+    <div class="route-option">
+      <button class="route-send" data-route="${i}" type="button">${esc(r)}</button>
+      <button class="route-edit" data-routeedit="${i}" type="button" title="Editar esta ruta antes de enviarla">✎</button>
+    </div>`).join('');
+  panel.classList.remove('hidden');
+  panel.querySelectorAll('[data-route]').forEach(btn =>
+    btn.addEventListener('click', () => sendRoute(routes[Number(btn.dataset.route)])));
+  panel.querySelectorAll('[data-routeedit]').forEach(btn =>
+    btn.addEventListener('click', () => editRoute(Number(btn.dataset.routeedit), routes)));
+  scrollMessagesDown();
+}
+function hideRoutes() {
+  $('#routePanel').classList.add('hidden');
+  $('#routePanel').innerHTML = '';
+}
+function editRoute(idx, routes) {
+  const edited = prompt('Edita esta ruta antes de enviarla:', routes[idx]);
+  if (edited === null) return;
+  const text = edited.trim();
+  if (!text) return;
+  routes[idx] = text;
+  showRoutes(routes);
+}
+async function sendRoute(text) {
+  if (state.busy || !state.currentChat) return;
+  hideRoutes();
+  const msg = await dbAddMessage(state.currentChat, 'user', text);
+  state.messages.push(msg);
+  renderMessages(); scrollMessagesDown();
+  await generateReply();
+}
+
+// =====================================================================
+// AJUSTES DEL CHAT: personajes recurrentes + memoria
+// =====================================================================
+function openChatSettings() {
+  if (!state.currentChat) return;
+  renderStoryList();
+  $('#memoryInput').value = state.currentChat.memory || '';
+  $('#chatSettingsModal').classList.remove('hidden');
+}
+function renderStoryList() {
+  const wrap = $('#storyCharList');
+  wrap.innerHTML = state.storyCharacters.map(s => `
+    <div class="list-item">
+      <span class="li-main">
+        <span class="li-title">${esc(s.name)}</span>
+        <span class="li-sub">${esc(s.who)}</span>
+      </span>
+      <button class="btn small danger" data-delstory="${s.id}" type="button">Quitar</button>
+    </div>`).join('') || '<p class="muted small">Aún no hay personajes secundarios en esta historia.</p>';
+  wrap.querySelectorAll('[data-delstory]').forEach(btn =>
+    btn.addEventListener('click', async () => {
+      await dbDeleteStory(state.currentChat, btn.dataset.delstory);
+      state.storyCharacters = state.storyCharacters.filter(s => s.id !== btn.dataset.delstory);
+      renderStoryList();
+      toast('Personaje retirado de la historia.');
+    }));
+}
+async function onAddStoryCharacter() {
+  const name = $('#scName').value.trim();
+  const who = $('#scWho').value.trim();
+  if (!name) { toast('Escribe al menos el nombre del personaje.'); return; }
+  const sc = await dbAddStory(state.currentChat, name, who);
+  state.storyCharacters.push(sc);
+  $('#scName').value = ''; $('#scWho').value = '';
+  renderStoryList();
+  toast(name + ' se unió a la historia.');
+}
+async function onSaveMemory() {
+  if (!state.currentChat) return;
+  state.currentChat.memory = $('#memoryInput').value;
+  await dbTouchChat(state.currentChat);
+  toast('Memoria guardada. Se aplicará desde la próxima respuesta.');
+}
+async function onResetChat() {
+  if (!state.currentChat) return;
+  if (!confirm('¿Reiniciar el chat? Se borrarán todos los mensajes. La memoria y los personajes de la historia se conservan.')) return;
+  const chat = state.currentChat;
+  await dbClearMessages(chat);
+  state.messages = [];
+  const greeting = state.currentCharacter?.greeting?.trim();
+  if (greeting) {
+    const msg = await dbAddMessage(chat, 'assistant', greeting);
+    state.messages.push(msg);
+  }
+  await dbTouchChat(chat);
+  renderMessages();
+  $('#chatSettingsModal').classList.add('hidden');
+  toast('Chat reiniciado. La memoria sigue activa.');
+}
+
+// =====================================================================
+// CREAR PERSONAJE
+// =====================================================================
+async function onCreateCharacter(e) {
+  e.preventDefault();
+  const err = $('#cfError');
+  err.classList.add('hidden');
+  const name = $('#cfName').value.trim();
+  if (!name) { err.textContent = 'El personaje necesita un nombre.'; err.classList.remove('hidden'); return; }
+  // OJO: el título NO tiene límite de caracteres, a propósito.
+  const payload = {
+    name,
+    title: $('#cfTitle').value.trim(),
+    category: $('#cfCategory').value,
+    description: $('#cfDescription').value.trim(),
+    persona: $('#cfPersona').value.trim(),
+    greeting: $('#cfGreeting').value.trim()
+  };
+  let created = null;
+  if (loggedIn() && sb) {
+    const { data, error } = await sb.from('characters')
+      .insert({ ...payload, owner_id: myId(), is_builtin: false })
+      .select('*').single();
+    if (error) { err.textContent = 'No se pudo crear: ' + error.message; err.classList.remove('hidden'); return; }
+    created = data;
+  } else {
+    created = { id: uid(), owner_id: 'guest', is_builtin: false, created_at: nowISO(), ...payload };
+    const mine = localDB.characters(); mine.push(created); localDB.saveCharacters(mine);
+  }
+  created.gradient = gradientFor(created);
+  state.characters.push(created);
+  e.target.reset();
+  renderExplore(); renderMyCharacters();
+  toast('Personaje creado: ' + name);
+  openCharacter(created.id, 'crear');
+}
+
+async function renderMyCharacters() {
+  const wrap = $('#myCharacters');
+  if (!wrap) return;
+  const mine = state.characters.filter(c => !c.is_builtin && (loggedIn() ? c.owner_id === myId() : c.owner_id === 'guest'));
+  wrap.innerHTML = mine.map(c => {
+    const [a, b] = gradientFor(c);
+    return `
+    <button class="list-item" data-mine="${c.id}" type="button">
+      <span class="avatar-circle" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(c.name))}</span>
+      <span class="li-main">
+        <span class="li-title">${esc(c.name)}</span>
+        <span class="li-sub">${esc(c.title || c.category)}</span>
+      </span>
+      <span class="muted">›</span>
+    </button>`;
+  }).join('') || '<p class="muted small">Todavía no has creado personajes.</p>';
+  wrap.querySelectorAll('[data-mine]').forEach(el =>
+    el.addEventListener('click', () => openCharacter(el.dataset.mine, 'crear')));
+}
+
+async function deleteMyCharacter(id) {
+  if (loggedIn() && sb) await sb.from('characters').delete().eq('id', id);
+  localDB.saveCharacters(localDB.characters().filter(c => c.id !== id));
+  state.characters = state.characters.filter(c => c.id !== id);
+}
+
+// =====================================================================
+// CUENTA
+// =====================================================================
+function renderAccount() {
+  const info = $('#accountInfo');
+  const actions = $('#accountActions');
+  if (!info || !actions) return;
+  if (loggedIn()) {
+    const u = state.session.user;
+    const avatar = u.user_metadata?.avatar_url;
+    info.innerHTML = `
+      ${avatar ? `<img class="account-avatar" src="${esc(avatar)}" alt="">` : ''}
+      <p><strong>${esc(state.profile?.display_name || u.user_metadata?.full_name || 'Usuario')}</strong></p>
+      ${state.profile ? `<p class="muted">@${esc(state.profile.username)}</p>` : ''}
+      <p class="muted small">${esc(u.email || '')}</p>
+      <p class="muted small">Con tu cuenta, tus personajes, comentarios y guardados quedan ligados a ti en el servidor. Los chats son siempre privados: solo tú los ves.</p>`;
+    actions.innerHTML = '<button id="signOutBtn" class="btn danger big" type="button">Cerrar sesión</button>';
+    $('#signOutBtn').addEventListener('click', async () => {
+      await sb.auth.signOut();
+      state.session = null; state.profile = null;
+      renderTopbarUser();
+      $('#app').classList.add('hidden');
+      $('#entryScreen').classList.remove('hidden');
+    });
+  } else {
+    info.innerHTML = `
+      <p><strong>Modo invitado</strong></p>
+      <p class="muted small">Estás usando GigaChat sin cuenta. Tus chats y personajes se guardan solo en este dispositivo. Si entras con Google, podrás tener tu @usuario, comentar y guardar personajes con tu cuenta.</p>`;
+    actions.innerHTML = '<button id="goLoginBtn" class="btn google big" type="button"><span class="g-icon">G</span> Continuar con Google</button>';
+    $('#goLoginBtn').addEventListener('click', signInWithGoogle);
+  }
+}
