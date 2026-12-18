@@ -148,6 +148,9 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--accent); outline
 .inline-form{display:flex; gap:.45rem; margin:.6rem 0 1rem;}
 .inline-form input{flex:1;}
 .inline-form .btn{flex:0 0 auto;}
+.sc-name-row{margin-bottom:.45rem;}
+#scWho{margin-bottom:1rem;}
+#storyCharList .li-sub{white-space:pre-wrap; word-break:break-word;}
 .back-btn{padding-left:0;}
 
 /* ---------- Página de personaje ---------- */
