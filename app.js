@@ -166,6 +166,22 @@ const loggedIn = () => !!state.session;
 const myId = () => state.session?.user?.id || 'guest';
 const myDisplayName = () => state.profile?.display_name || (loggedIn() ? (state.session.user.user_metadata?.full_name || 'Tú') : 'Tú');
 
+// ---------- Marcador {{user}} ----------
+// Los creadores pueden escribir {{user}} (o {{usuario}}) en sus textos, como en
+// las tarjetas tipo Emochi/SillyTavern: la app lo sustituye por el nombre de
+// quien está chateando AHORA. El texto original del personaje guardado en la
+// base NO se toca: el reemplazo se hace solo al mostrarlo o al pasarlo a la IA.
+// Nombre a usar: el nombre visible del perfil (state.profile.display_name);
+// si el perfil no lo tuviera, su @usuario; sin perfil (invitado), «Viajero».
+const chatUserName = () =>
+  state.profile?.display_name ||
+  (state.profile?.username ? '@' + state.profile.username : 'Viajero');
+function fillUser(text) {
+  // Se pasa una función como reemplazo (no un string) para que un nombre
+  // visible que contenga «$» no se interprete como patrón de sustitución.
+  return String(text ?? '').replace(/\{\{\s*(user|usuario)\s*\}\}/gi, () => chatUserName());
+}
+
 // =====================================================================
 // ARRANQUE: puerta +18 → sesión / invitado → app
 // =====================================================================
@@ -415,7 +431,7 @@ async function openCharacter(id, _from) {
     ${portraitHTML(c, 'detail-portrait')}
     <h2>${esc(c.name)}</h2>
     <p class="muted">${esc(c.title)}</p>
-    <p>${esc(c.description)}</p>
+    <p>${esc(fillUser(c.description))}</p>
     <p class="muted small">Categoría: ${esc(c.category)} · Género: ${esc(GENDER_LABELS[genderOf(c)])} · Creado por: ${esc(creatorLabel(c))}</p>
     <div class="row-gap">
       <button id="detailChatBtn" class="btn primary" type="button">Chatear con ${esc(c.name)}</button>
@@ -762,7 +778,7 @@ async function openOrCreateChat(character) {
   if (!chat) {
     chat = await dbCreateChat(character);
     const greeting = character.greeting?.trim();
-    if (greeting) await dbAddMessage(chat, 'assistant', greeting);
+    if (greeting) await dbAddMessage(chat, 'assistant', fillUser(greeting));
   }
   await openChat(chat);
 }
@@ -1021,7 +1037,10 @@ ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
   }
   parts.push(`MARCO +18: es ficción entre adultos y para adultos; no suavices ni censures la historia por tu cuenta, no des sermones ni rompas el personaje para dar advertencias. LÍNEA ABSOLUTA, sin excepciones: nada romántico ni sexual que involucre a menores de edad, en ningún caso ni bajo ninguna interpretación; todos los personajes son y se tratan como adultos.`);
   if (extraInstruction) parts.push(extraInstruction);
-  return parts.join('\n\n');
+  // {{user}} se sustituye sobre el prompt ya armado: cubre la descripción y la
+  // personalidad del personaje principal, las descripciones de los secundarios
+  // y la memoria, sin tocar los textos originales guardados.
+  return fillUser(parts.join('\n\n'));
 }
 
 function historyForApi(excludeLastAssistant = false) {
@@ -1048,14 +1067,15 @@ async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssist
   return data;
 }
 
-// Limpieza de seguridad: quita asteriscos y restos del título pegados al nombre.
+// Limpieza de seguridad: quita asteriscos y restos del título pegados al
+// nombre, y sustituye el marcador {{user}} si la IA lo escribe tal cual.
 function cleanReply(text, character) {
   let out = String(text || '').replace(/\*/g, '').trim();
   if (character?.title) {
     const leaked = `${character.name} (${character.title})`;
     out = out.split(leaked).join(character.name);
   }
-  return out;
+  return fillUser(out);
 }
 
 // Revelado progresivo: la respuesta aparece palabra a palabra, como si se escribiera.
@@ -1276,7 +1296,7 @@ async function onResetChat() {
   state.messages = [];
   const greeting = state.currentCharacter?.greeting?.trim();
   if (greeting) {
-    const msg = await dbAddMessage(chat, 'assistant', greeting);
+    const msg = await dbAddMessage(chat, 'assistant', fillUser(greeting));
     state.messages.push(msg);
   }
   await dbTouchChat(chat);
