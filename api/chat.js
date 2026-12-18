@@ -79,7 +79,9 @@ export default async function handler(req, res) {
       : {})
   };
 
-  try {
+  // Una llamada al proveedor. Devuelve { text } o { detail } si el
+  // proveedor respondió con error HTTP.
+  const attempt = async () => {
     const upstream = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
@@ -88,16 +90,32 @@ export default async function handler(req, res) {
       },
       body: JSON.stringify(payload)
     });
-
     const data = await upstream.json().catch(() => null);
-
     if (!upstream.ok) {
-      const detail = data?.error?.message || `El proveedor de IA respondió ${upstream.status}.`;
-      res.status(502).json({ error: `Error de la IA: ${detail}` });
+      return { detail: data?.error?.message || `El proveedor de IA respondió ${upstream.status}.` };
+    }
+    return { text: data?.choices?.[0]?.message?.content?.trim() || '' };
+  };
+
+  // ¿El texto sirve? En modo rutas además debe producir al menos una ruta.
+  const usable = (t) => !!t && (mode !== 'routes' || parseRoutes(t).length > 0);
+
+  try {
+    let r = await attempt();
+    if (r.detail) {
+      res.status(502).json({ error: `Error de la IA: ${r.detail}` });
       return;
     }
+    let text = r.text;
 
-    const text = data?.choices?.[0]?.message?.content?.trim();
+    if (!usable(text)) {
+      // Los modelos de razonamiento a veces gastan todo el presupuesto de
+      // tokens pensando y devuelven el contenido vacío: un reintento suele
+      // bastar. Nunca se devuelve un 200 vacío al cliente.
+      const r2 = await attempt();
+      if (!r2.detail && r2.text) text = r2.text;
+    }
+
     if (!text) {
       res.status(502).json({ error: 'La IA devolvió una respuesta vacía. Inténtalo de nuevo.' });
       return;
@@ -105,6 +123,10 @@ export default async function handler(req, res) {
 
     if (mode === 'routes') {
       const routes = parseRoutes(text);
+      if (!routes.length) {
+        res.status(502).json({ error: 'La IA no pudo generar rutas esta vez. Inténtalo de nuevo.' });
+        return;
+      }
       res.status(200).json({ routes, raw: text });
     } else {
       res.status(200).json({ text });
