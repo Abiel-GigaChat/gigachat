@@ -6,17 +6,21 @@
 // Variables de entorno (Vercel → Settings → Environment Variables):
 //   AI_API_KEY   (obligatoria) clave del proveedor de IA
 //   AI_BASE_URL  (opcional)    por defecto https://api.groq.com/openai/v1
-//   AI_MODEL     (opcional)    por defecto llama-3.3-70b-versatile
+//   AI_MODEL     (opcional)    por defecto openai/gpt-oss-120b
 
 const DEFAULT_BASE_URL = 'https://api.groq.com/openai/v1';
-const DEFAULT_MODEL = 'llama-3.3-70b-versatile';
+const DEFAULT_MODEL = 'openai/gpt-oss-120b';
 
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
 const MAX_MESSAGES = 14;        // mensajes de historial que se reenvían como máximo
 const MAX_CONTENT_CHARS = 4000; // por mensaje
 const MAX_SYSTEM_CHARS = 6000;
-const MAX_TOKENS_REPLY = 320;
-const MAX_TOKENS_ROUTES = 420;
+// GPT-OSS razona antes de responder y ese razonamiento cuenta dentro del
+// límite de tokens: con un límite bajo puede gastarlo todo pensando y
+// devolver el contenido vacío. El límite es un techo, no una meta: la
+// longitud visible la sigue fijando el prompt del sistema.
+const MAX_TOKENS_REPLY = 800;
+const MAX_TOKENS_ROUTES = 900;
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -65,7 +69,14 @@ export default async function handler(req, res) {
       ...messages
     ],
     temperature: mode === 'routes' ? 0.9 : 0.85,
-    max_tokens: mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY
+    max_tokens: mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY,
+    // Solo GPT-OSS acepta estos parámetros en Groq (otros modelos
+    // rechazan valores fuera de su conjunto con un 400). Razonamiento
+    // bajo = respuestas más rápidas y menos tokens gastados pensando;
+    // el razonamiento nunca se devuelve al navegador.
+    ...(model.includes('gpt-oss')
+      ? { reasoning_effort: 'low', include_reasoning: false }
+      : {})
   };
 
   try {
@@ -117,4 +128,4 @@ function parseRoutes(text) {
     .map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
     .filter(l => l.length >= 8)
     .slice(0, 3);
-        }
+}
