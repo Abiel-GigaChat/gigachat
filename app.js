@@ -1018,6 +1018,7 @@ async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssist
   });
   const data = await res.json().catch(() => null);
   if (!res.ok) throw new Error(data?.error || 'Error del servidor de chat (' + res.status + ').');
+  if (!data) throw new Error('El servidor devolvió una respuesta no válida. Inténtalo de nuevo.');
   return data;
 }
 
@@ -1032,18 +1033,34 @@ function cleanReply(text, character) {
 }
 
 // Revelado progresivo: la respuesta aparece palabra a palabra, como si se escribiera.
+// Robusto a propósito: la burbuja puede haberse renderizado con el contenido
+// vacío (entonces NO tiene ningún nodo de texto hijo: asignar textContent=''
+// no crea nodo) o haber sido re-renderizada a mitad del revelado. Antes se
+// escribía sobre bubble.childNodes[0] sin comprobar, y si era undefined la
+// promesa rechazaba con "Cannot set properties of undefined (setting
+// 'textContent')" y el mensaje quedaba como burbuja vacía. Ahora se busca o
+// se crea el nodo de texto en cada paso, se relocaliza la burbuja por si el
+// DOM cambió, y pase lo que pase el mensaje termina con el texto completo.
 function revealText(msg, fullText) {
   return new Promise((resolve) => {
-    const bubble = document.querySelector(`[data-msg="${msg.id}"]`);
-    if (!bubble) { msg.content = fullText; resolve(); return; }
+    const finish = () => { msg.content = fullText; resolve(); };
+    if (!fullText) { finish(); return; }
     const words = fullText.split(/(\s+)/);
     let i = 0;
     const step = () => {
+      const bubble = document.querySelector(`[data-msg="${msg.id}"]`);
+      if (!bubble) { finish(); return; }
+      let node = null;
+      for (const n of bubble.childNodes) { if (n.nodeType === 3) { node = n; break; } }
+      if (!node) {
+        node = document.createTextNode('');
+        bubble.insertBefore(node, bubble.firstChild);
+      }
       i = Math.min(words.length, i + 3);
-      bubble.childNodes[0].textContent = words.slice(0, i).join('');
+      node.textContent = words.slice(0, i).join('');
       scrollMessagesDown();
       if (i < words.length) setTimeout(step, 24);
-      else { msg.content = fullText; resolve(); }
+      else finish();
     };
     step();
   });
@@ -1064,8 +1081,10 @@ async function generateReply({ replaceLast = false, extraInstruction = '' } = {}
   setBusy(true);
   try {
     const data = await callAi({ extraInstruction, excludeLastAssistant: replaceLast });
-    const text = cleanReply(data.text, character);
-    if (!text) throw new Error('La respuesta llegó vacía.');
+    const text = cleanReply(data && data.text, character);
+    // Respuesta vacía o inválida: se avisa y NO se guarda ninguna burbuja;
+    // el mensaje del usuario queda intacto para poder reintentar.
+    if (!text) throw new Error('La respuesta llegó vacía. Inténtalo de nuevo.');
     if (replaceLast) {
       // Rehacer: la respuesta anterior se conserva como una versión más.
       const last = [...state.messages].reverse().find(m => m.role === 'assistant');
@@ -1082,8 +1101,13 @@ async function generateReply({ replaceLast = false, extraInstruction = '' } = {}
       state.messages.push(msg);
       msg.content = ''; // se revela progresivamente
       renderMessages(); scrollMessagesDown();
-      await revealText(msg, text);
-      msg.content = text;
+      try {
+        await revealText(msg, text);
+      } finally {
+        // Pase lo que pase en el revelado, el mensaje nunca queda vacío:
+        // siempre termina con el texto completo ya guardado.
+        msg.content = text;
+      }
     }
     await dbTouchChat(chat);
   } catch (err) {
