@@ -166,14 +166,71 @@ const loggedIn = () => !!state.session;
 const myId = () => state.session?.user?.id || 'guest';
 const myDisplayName = () => state.profile?.display_name || (loggedIn() ? (state.session.user.user_metadata?.full_name || 'Tú') : 'Tú');
 
+// ---------- Mi personaje (la Persona del usuario) ----------
+// UN solo personaje universal por usuario, independiente de los personajes
+// secundarios de cada chat: es quien el usuario interpreta en TODAS sus
+// historias. Con cuenta vive en su fila de profiles (columnas persona_*);
+// como invitado, en localStorage ('guest_persona') con la misma forma.
+// Campos (como el formulario de Persona de Emochi): nombre, género,
+// descripción, edad, apariencia, me gusta, no me gusta y etiquetas. Las
+// etiquetas son chips fijos (PERSONA_TAGS) que se guardan como texto
+// separado por comas en persona_traits. Todos los campos son opcionales:
+// solo cuenta como "definida" si alguno tiene contenido (el género solo no
+// basta: su valor por defecto es 'no_binario' aunque nunca se haya tocado).
+const PERSONA_TAGS = ['Leal', 'Juguetón', 'Protector', 'Coqueto', 'Emocional',
+  'Cariñoso', 'Serio', 'Aventurero', 'Misterioso', 'Dominante', 'Dulce', 'Rebelde'];
+function personaRaw() {
+  return loggedIn() ? state.profile : LS.get('guest_persona', null);
+}
+function myPersona() {
+  const src = personaRaw();
+  if (!src) return null;
+  const p = {
+    name: String(src.persona_name || '').trim(),
+    gender: GENDERS.includes(src.persona_gender) ? src.persona_gender : 'no_binario',
+    age: (src.persona_age === null || src.persona_age === undefined || src.persona_age === '')
+      ? null : Number(src.persona_age),
+    description: String(src.persona_description || '').trim(),
+    appearance: String(src.persona_appearance || '').trim(),
+    likes: String(src.persona_likes || '').trim(),
+    dislikes: String(src.persona_dislikes || '').trim(),
+    tags: String(src.persona_traits || '').split(',').map(t => t.trim()).filter(Boolean)
+  };
+  return (p.name || p.description || p.age !== null || p.appearance ||
+    p.likes || p.dislikes || p.tags.length) ? p : null;
+}
+// Validación de la edad de la persona: vacío = sin edad (válido); si se
+// escribe, debe ser un entero entre 18 y 120 (la app es +18 y todo personaje
+// es un adulto). Devuelve { ok:true, value } o { ok:false, error }.
+function validatePersonaAge(raw) {
+  const s = String(raw ?? '').trim();
+  if (s === '') return { ok: true, value: null };
+  if (!/^\d+$/.test(s)) return { ok: false, error: 'La edad debe ser un número entero.' };
+  const n = parseInt(s, 10);
+  if (n < 18) return { ok: false, error: 'Tu personaje debe ser mayor de edad: 18 años o más (esta app es solo para adultos).' };
+  if (n > 120) return { ok: false, error: 'La edad debe estar entre 18 y 120 años.' };
+  return { ok: true, value: n };
+}
+// Instrucción de pronombres según el género, reutilizada para el personaje
+// principal y para la persona del usuario.
+function genderInstruction(name, gender) {
+  return {
+    mujer: `${name} es una mujer: al narrar sobre ${name} usa pronombres y formas femeninas (ella, la, adjetivos en -a).`,
+    hombre: `${name} es un hombre: al narrar sobre ${name} usa pronombres y formas masculinas (él, lo, adjetivos en -o).`,
+    no_binario: `${name} es una persona no binaria: al narrar sobre ${name} evita pronombres y formas marcadas de género; usa su nombre o construcciones neutras.`
+  }[GENDERS.includes(gender) ? gender : 'no_binario'];
+}
+
 // ---------- Marcador {{user}} ----------
 // Los creadores pueden escribir {{user}} (o {{usuario}}) en sus textos, como en
 // las tarjetas tipo Emochi/SillyTavern: la app lo sustituye por el nombre de
 // quien está chateando AHORA. El texto original del personaje guardado en la
 // base NO se toca: el reemplazo se hace solo al mostrarlo o al pasarlo a la IA.
-// Nombre a usar: el nombre visible del perfil (state.profile.display_name);
-// si el perfil no lo tuviera, su @usuario; sin perfil (invitado), «Viajero».
+// Nombre a usar, por prioridad: 1) el nombre de «Mi personaje» (la persona),
+// 2) el nombre visible del perfil (state.profile.display_name), 3) su
+// @usuario, 4) «Viajero» (invitado sin persona ni perfil).
 const chatUserName = () =>
+  myPersona()?.name ||
   state.profile?.display_name ||
   (state.profile?.username ? '@' + state.profile.username : 'Viajero');
 function fillUser(text) {
@@ -274,6 +331,7 @@ function bindChrome() {
     if (state.currentCharacter) openCharacter(state.currentCharacter.id, 'chat');
   });
   $('#chatSettingsBtn').addEventListener('click', openChatSettings);
+  $('#peSaveBtn').addEventListener('click', onSavePersona);
   $('#scAddBtn').addEventListener('click', onAddStoryCharacter);
   $('#memorySaveBtn').addEventListener('click', onSaveMemory);
   $('#chatResetBtn').addEventListener('click', onResetChat);
@@ -1016,11 +1074,7 @@ function buildSystemPrompt(extraInstruction) {
   const parts = [];
   parts.push(`Estás interpretando una historia de ficción interactiva en español con un lector adulto. Todos los personajes son adultos (mayores de 18 años).`);
   parts.push(`PERSONAJE PRINCIPAL: te llamas ${c.name}. ${c.persona || ''}`);
-  parts.push(`GÉNERO DEL PERSONAJE PRINCIPAL: ${{
-    mujer: `${c.name} es una mujer: al narrar sobre ${c.name} usa pronombres y formas femeninas (ella, la, adjetivos en -a).`,
-    hombre: `${c.name} es un hombre: al narrar sobre ${c.name} usa pronombres y formas masculinas (él, lo, adjetivos en -o).`,
-    no_binario: `${c.name} es una persona no binaria: al narrar sobre ${c.name} evita pronombres y formas marcadas de género; usa su nombre o construcciones neutras.`
-  }[genderOf(c)]}`);
+  parts.push(`GÉNERO DEL PERSONAJE PRINCIPAL: ${genderInstruction(c.name, genderOf(c))}`);
   parts.push(`REGLAS DE NARRACIÓN (obligatorias):
 - Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo, y pon los diálogos del personaje en su propia voz, entre rayas (—…—).
 - NO uses asteriscos para acciones ni para nada.
@@ -1028,6 +1082,20 @@ function buildSystemPrompt(extraInstruction) {
 - Respuestas CORTAS: 1 o 2 párrafos, unas 45–70 palabras en total. Si en esta respuesta habla un personaje secundario, puedes llegar a unas 90 palabras con un tercer párrafo breve.
 - Avanza la historia en cada respuesta: que pase algo, aunque sea pequeño. No repitas el saludo ni el mensaje anterior.
 - La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.`);
+  const persona = myPersona();
+  if (persona) {
+    const subject = persona.name || 'El personaje del usuario';
+    const plines = [`PERSONA DEL USUARIO (quien chatea interpreta a este personaje en la historia; trátalo así):`];
+    if (persona.name) plines.push(`- Nombre: ${persona.name}`);
+    plines.push(`- ${genderInstruction(subject, persona.gender)}`);
+    if (persona.age !== null) plines.push(`- Edad: ${persona.age} años (adulto).`);
+    if (persona.description) plines.push(`- Descripción: ${persona.description}`);
+    if (persona.appearance) plines.push(`- Apariencia: ${persona.appearance}`);
+    if (persona.likes) plines.push(`- Le gusta: ${persona.likes}`);
+    if (persona.dislikes) plines.push(`- No le gusta: ${persona.dislikes}`);
+    if (persona.tags.length) plines.push(`- Etiquetas: ${persona.tags.join(', ')}`);
+    parts.push(plines.join('\n'));
+  }
   if (state.storyCharacters.length) {
     parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes). Cuando el lector nombre a uno, le hable o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y sus palabras exactas entre rayas, con su personalidad. El personaje principal (${c.name}) solo reacciona después, brevemente:
 ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
@@ -1372,6 +1440,96 @@ async function deleteMyCharacter(id) {
 // =====================================================================
 // CUENTA
 // =====================================================================
+// Tarjeta «Mi personaje»: resumen de la persona universal del usuario, con
+// su botón de edición. Se pinta en las dos ramas de renderAccount (cuenta e
+// invitado): la persona existe en ambos modos.
+function renderPersonaCard() {
+  const card = $('#personaCard');
+  if (!card) return;
+  const p = myPersona();
+  let body;
+  if (p) {
+    const rows = [];
+    if (p.name) rows.push(`<p><strong>${esc(p.name)}</strong></p>`);
+    const meta = [`Género: ${GENDER_LABELS[p.gender]}`];
+    if (p.age !== null) meta.push(`Edad: ${p.age} años`);
+    rows.push(`<p class="muted small">${esc(meta.join(' · '))}</p>`);
+    if (p.tags.length) rows.push(`<p class="small">${p.tags.map(t => `<span class="chip active">${esc(t)}</span>`).join(' ')}</p>`);
+    if (p.description) rows.push(`<p class="small persona-desc">${esc(p.description)}</p>`);
+    body = rows.join('');
+  } else {
+    body = '<p class="muted small">Aún no defines tu personaje. Es quien interpretas tú en todas tus historias: la IA te tratará con su nombre, su género y sus rasgos en cada chat.</p>';
+  }
+  card.innerHTML = `
+    <h3>Mi personaje</h3>
+    ${body}
+    <button id="editPersonaBtn" class="btn primary" type="button">Editar mi personaje</button>`;
+  $('#editPersonaBtn').addEventListener('click', openPersonaModal);
+}
+
+// Chips de etiquetas del modal: se pintan desde PERSONA_TAGS y cada toque
+// alterna la clase 'active'. Lo elegido se lee al guardar.
+function renderPersonaTagChips(selected) {
+  const wrap = $('#peTags');
+  if (!wrap) return;
+  wrap.innerHTML = PERSONA_TAGS.map(t =>
+    `<button class="chip${selected.includes(t) ? ' active' : ''}" data-tag="${esc(t)}" type="button">${esc(t)}</button>`).join('');
+  wrap.querySelectorAll('[data-tag]').forEach(btn =>
+    btn.addEventListener('click', () => btn.classList.toggle('active')));
+}
+const selectedPersonaTags = () =>
+  Array.from(document.querySelectorAll('#peTags .chip.active')).map(b => b.dataset.tag);
+
+function openPersonaModal() {
+  const src = personaRaw();
+  const p = myPersona();
+  $('#peName').value = src?.persona_name || '';
+  $('#peGender').value = GENDERS.includes(src?.persona_gender) ? src.persona_gender : 'no_binario';
+  $('#peDescription').value = src?.persona_description || '';
+  $('#peAge').value = src?.persona_age ?? '';
+  $('#peAppearance').value = src?.persona_appearance || '';
+  $('#peLikes').value = src?.persona_likes || '';
+  $('#peDislikes').value = src?.persona_dislikes || '';
+  renderPersonaTagChips(p ? p.tags : []);
+  $('#peError').classList.add('hidden');
+  $('#personaModal').classList.remove('hidden');
+}
+
+async function onSavePersona() {
+  const err = $('#peError');
+  err.classList.add('hidden');
+  const ageCheck = validatePersonaAge($('#peAge').value);
+  if (!ageCheck.ok) {
+    err.textContent = ageCheck.error;
+    err.classList.remove('hidden');
+    return;
+  }
+  const data = {
+    persona_name: $('#peName').value.trim(),
+    persona_gender: GENDERS.includes($('#peGender').value) ? $('#peGender').value : 'no_binario',
+    persona_age: ageCheck.value,
+    persona_description: $('#peDescription').value.trim(),
+    persona_appearance: $('#peAppearance').value.trim(),
+    persona_likes: $('#peLikes').value.trim(),
+    persona_dislikes: $('#peDislikes').value.trim(),
+    persona_traits: selectedPersonaTags().join(', ')
+  };
+  if (loggedIn() && sb) {
+    const { error } = await sb.from('profiles').update(data).eq('id', state.session.user.id);
+    if (error) {
+      err.textContent = 'No se pudo guardar: ' + error.message;
+      err.classList.remove('hidden');
+      return;
+    }
+    state.profile = { ...state.profile, ...data };
+  } else {
+    LS.set('guest_persona', data);
+  }
+  $('#personaModal').classList.add('hidden');
+  renderAccount();
+  toast('Tu personaje quedó guardado: se usará en todos tus chats.');
+}
+
 function renderAccount() {
   const info = $('#accountInfo');
   const actions = $('#accountActions');
@@ -1386,6 +1544,7 @@ function renderAccount() {
       <p class="muted small">${esc(u.email || '')}</p>
       <p class="muted small">Con tu cuenta, tus personajes, comentarios y guardados quedan ligados a ti en el servidor. Los chats son siempre privados: solo tú los ves.</p>`;
     actions.innerHTML = '<button id="signOutBtn" class="btn danger big" type="button">Cerrar sesión</button>';
+    renderPersonaCard();
     $('#signOutBtn').addEventListener('click', async () => {
       await sb.auth.signOut();
       state.session = null; state.profile = null;
@@ -1398,6 +1557,7 @@ function renderAccount() {
       <p><strong>Modo invitado</strong></p>
       <p class="muted small">Estás usando GigaChat sin cuenta. Tus chats y personajes se guardan solo en este dispositivo. Si entras con Google, podrás tener tu @usuario, comentar y guardar personajes con tu cuenta.</p>`;
     actions.innerHTML = '<button id="goLoginBtn" class="btn google big" type="button"><span class="g-icon">G</span> Continuar con Google</button>';
+    renderPersonaCard();
     $('#goLoginBtn').addEventListener('click', signInWithGoogle);
   }
 }
