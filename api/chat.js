@@ -79,8 +79,8 @@ export default async function handler(req, res) {
       : {})
   };
 
-  // Una llamada al proveedor. Devuelve { text } o { detail } si el
-  // proveedor respondió con error HTTP.
+  // Una llamada al proveedor. Devuelve { text } o { detail, status,
+  // retryAfterSec } si el proveedor respondió con error HTTP.
   const attempt = async () => {
     const upstream = await fetch(`${baseUrl}/chat/completions`, {
       method: 'POST',
@@ -92,9 +92,34 @@ export default async function handler(req, res) {
     });
     const data = await upstream.json().catch(() => null);
     if (!upstream.ok) {
-      return { detail: data?.error?.message || `El proveedor de IA respondió ${upstream.status}.` };
+      const retryAfter = parseFloat(upstream.headers?.get?.('retry-after'));
+      return {
+        detail: data?.error?.message || `El proveedor de IA respondió ${upstream.status}.`,
+        status: upstream.status,
+        retryAfterSec: Number.isFinite(retryAfter) ? retryAfter : null
+      };
     }
     return { text: data?.choices?.[0]?.message?.content?.trim() || '' };
+  };
+
+  // Traduce un error del proveedor a un mensaje claro en español.
+  // El detalle crudo (en inglés, con ids internos de la cuenta) queda
+  // solo en los registros del servidor, nunca llega al usuario.
+  const sendProviderError = (r) => {
+    console.error('Proveedor de IA:', r.status, r.detail);
+    if (r.status === 429) {
+      // Límite del nivel gratuito: con mucha gente a la vez es el
+      // error esperado. Distinguimos el cupo del día (vuelve mañana)
+      // del límite por minuto (vuelve en unos minutos).
+      const daily = /per day|\bTPD\b|\bRPD\b/i.test(r.detail || '');
+      res.status(429).json({
+        error: daily
+          ? '⏳ Hay mucha gente usando GigaChat y la IA llegó a su límite gratuito de hoy. Tu chat queda guardado: vuelve a intentarlo más tarde.'
+          : '⏳ Hay mucha gente usando GigaChat en este momento y la IA llegó a su límite temporal. Espera unos minutos e inténtalo de nuevo: tu chat queda guardado.'
+      });
+      return;
+    }
+    res.status(502).json({ error: 'La IA no pudo responder esta vez. Inténtalo de nuevo en un momento.' });
   };
 
   // ¿El texto sirve? En modo rutas además debe producir al menos una ruta.
@@ -102,8 +127,15 @@ export default async function handler(req, res) {
 
   try {
     let r = await attempt();
+    // Límite por minuto con espera corta: un solo reintento tras la
+    // espera que pide el proveedor (máx. 4 s) suele salvar la respuesta
+    // sin que el usuario vea ningún error.
+    if (r.detail && r.status === 429 && r.retryAfterSec !== null && r.retryAfterSec <= 4) {
+      await new Promise(resolve => setTimeout(resolve, r.retryAfterSec * 1000 + 250));
+      r = await attempt();
+    }
     if (r.detail) {
-      res.status(502).json({ error: `Error de la IA: ${r.detail}` });
+      sendProviderError(r);
       return;
     }
     let text = r.text;
@@ -113,7 +145,11 @@ export default async function handler(req, res) {
       // tokens pensando y devuelven el contenido vacío: un reintento suele
       // bastar. Nunca se devuelve un 200 vacío al cliente.
       const r2 = await attempt();
-      if (!r2.detail && r2.text) text = r2.text;
+      if (r2.detail) {
+        sendProviderError(r2);
+        return;
+      }
+      if (r2.text) text = r2.text;
     }
 
     if (!text) {
