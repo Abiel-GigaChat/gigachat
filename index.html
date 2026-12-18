@@ -79,6 +79,7 @@
         <input id="searchInput" type="search" placeholder="Buscar personajes…">
       </div>
       <div id="categoryChips" class="chips"></div>
+      <div id="genderChips" class="chips"></div>
       <div id="characterGrid" class="grid"></div>
       <p id="exploreEmpty" class="muted center hidden">No se encontraron personajes.</p>
     </section>
@@ -105,6 +106,13 @@
           <select id="cfCategory">
             <option>Romance</option><option>Fantasía</option><option>Vampiros</option>
             <option>Anime</option><option>Terror</option><option>Ciencia ficción</option><option>Otro</option>
+          </select>
+        </label>
+        <label class="field"><span>Género</span>
+          <select id="cfGender">
+            <option value="mujer">Mujer</option>
+            <option value="hombre">Hombre</option>
+            <option value="no_binario" selected>No binario</option>
           </select>
         </label>
         <label class="field"><span>Descripción</span>
@@ -186,11 +194,11 @@
     <h3>Personajes de la historia</h3>
     <p class="muted small">Personajes recurrentes que aparecen en esta historia. Cuando hablen, lo harán con su propia voz.</p>
     <div id="storyCharList" class="list"></div>
-    <div class="inline-form">
+    <div class="inline-form sc-name-row">
       <input id="scName" type="text" placeholder="Nombre">
-      <input id="scWho" type="text" placeholder="¿Quién es?">
       <button id="scAddBtn" class="btn primary small" type="button">Añadir</button>
     </div>
+    <textarea id="scWho" rows="5" maxlength="2000" placeholder="¿Quién es? Describe a este personaje con todo el detalle que quieras: su personalidad, su historia, cómo habla, cómo se relaciona con los demás…"></textarea>
     <h3>Memoria</h3>
     <p class="muted small">Instrucciones permanentes para este chat. Sobreviven aunque reinicies la conversación.</p>
     <textarea id="memoryInput" rows="5" placeholder="Ej. Mi personaje se llama Abiel. La historia ocurre en una mansión en Italia. Tono oscuro y romántico…"></textarea>
