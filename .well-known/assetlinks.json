@@ -1,0 +1,8 @@
+[{
+      "relation": ["delegate_permission/common.handle_all_urls"],
+      "target": {
+        "namespace": "android_app",
+        "package_name": "app.vercel.gigachat_rho.twa",
+        "sha256_cert_fingerprints": ["E9:86:DA:D5:15:F2:C5:2E:4D:77:D2:AB:42:F4:EC:34:58:53:90:46:93:2C:F4:C8:5E:ED:3F:39:DB:E6:D0:BE"]
+      }
+    }]
