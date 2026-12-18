@@ -135,6 +135,7 @@
     <section id="view-cuenta" class="view hidden">
       <h2 class="view-title">Cuenta</h2>
       <div id="accountInfo" class="card"></div>
+      <div id="personaCard" class="card"></div>
       <div id="accountActions"></div>
       <p class="muted small center">GigaChat es gratis para siempre: sin monedas, sin suscripción, sin anuncios.</p>
     </section>
@@ -230,6 +231,49 @@
     <p class="muted small">Cada edición guarda una versión nueva. Nada se pierde.</p>
     <div class="row-gap">
       <button id="editSaveBtn" class="btn primary" type="button">Guardar como nueva versión</button>
+      <button class="btn ghost modal-close" type="button">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ MODAL: MI PERSONAJE (PERSONA DEL USUARIO) ============ -->
+<div id="personaModal" class="overlay hidden">
+  <div class="sheet wide">
+    <h2>Mi personaje</h2>
+    <p class="muted small">Este personaje se usa en todos tus chats.</p>
+    <label class="field"><span>Nombre</span>
+      <input id="peName" type="text" maxlength="60" placeholder="El nombre con el que apareces en las historias">
+    </label>
+    <label class="field"><span>Género</span>
+      <select id="peGender">
+        <option value="hombre">Hombre</option>
+        <option value="mujer">Mujer</option>
+        <option value="no_binario" selected>No binario</option>
+      </select>
+    </label>
+    <label class="field"><span>Descripción</span>
+      <textarea id="peDescription" rows="4" maxlength="2000" placeholder="¿Quién es tu personaje? Su historia, su forma de ser…"></textarea>
+    </label>
+    <label class="field"><span>Edad</span>
+      <input id="peAge" type="number" min="18" max="120" step="1" inputmode="numeric" placeholder="18 o más">
+      <small class="muted">Tu personaje es un adulto: si escribes una edad, debe ser 18 o más.</small>
+    </label>
+    <label class="field"><span>Apariencia</span>
+      <textarea id="peAppearance" rows="3" maxlength="1000" placeholder="Cabello, piel, complexión, rasgos físicos…"></textarea>
+    </label>
+    <label class="field"><span>Me gusta</span>
+      <textarea id="peLikes" rows="2" maxlength="1000" placeholder="Lo que le gusta a tu personaje…"></textarea>
+    </label>
+    <label class="field"><span>No me gusta</span>
+      <textarea id="peDislikes" rows="2" maxlength="1000" placeholder="Lo que no le gusta a tu personaje…"></textarea>
+    </label>
+    <div class="field"><span>Etiquetas</span>
+      <div id="peTags" class="chips chips-wrap"></div>
+      <small class="muted">Toca para activar o desactivar las que describan a tu personaje.</small>
+    </div>
+    <p id="peError" class="error hidden"></p>
+    <div class="row-gap">
+      <button id="peSaveBtn" class="btn primary" type="button">Guardar</button>
       <button class="btn ghost modal-close" type="button">Cancelar</button>
     </div>
   </div>
