@@ -221,6 +221,10 @@ span.persona-avatar{
 .msg.bot{background:var(--card); border:1px solid var(--border); border-bottom-left-radius:6px;}
 .msg.user{background:linear-gradient(135deg,var(--accent),#b02a5e); color:#fff; border-bottom-right-radius:6px;}
 .msg.selected{outline:2px solid var(--accent2);}
+.fmt-thought{font-style:italic; color:var(--muted);}
+.fmt-speech{font-weight:700;}
+.fmt-action{font-weight:700;}
+.msg.user .fmt-thought{color:rgba(255,255,255,.85);}
 .msg .version-nav{
   display:flex; align-items:center; gap:.5rem; margin-top:.45rem;
   font-size:.78rem; color:var(--muted);
