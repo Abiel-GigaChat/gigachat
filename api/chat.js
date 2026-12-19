@@ -5,9 +5,9 @@
 //
 // Cadena de proveedores: se intenta en orden y solo se avanza al
 // siguiente eslabón cuando el anterior agota su cupo (429). Los cupos
-// gratuitos de Groq son POR MODELO, así que el segundo modelo de Groq
-// tiene su propio cupo diario, separado del principal, con la misma
-// clave. El usuario nunca nota qué eslabón respondió.
+// gratuitos de Groq son POR MODELO, así que cada modelo de Groq de la
+// cadena tiene su propio cupo diario, separado de los demás, con la
+// misma clave. El usuario nunca nota qué eslabón respondió.
 //
 // Variables de entorno (Vercel → Settings → Environment Variables):
 //   AI_API_KEY   (obligatoria) clave del proveedor de IA
@@ -15,17 +15,33 @@
 //   AI_MODEL     (opcional)    por defecto openai/gpt-oss-120b
 //   AI_MODEL_2   (opcional)    segundo modelo de Groq (misma clave, otro
 //                        cupo); por defecto openai/gpt-oss-20b
+//   AI_MODEL_3   (opcional)    tercer modelo de Groq (misma clave, otro
+//                        cupo); por defecto qwen/qwen3.8-27b, el otro
+//                        modelo de chat del plan gratuito según la
+//                        tabla oficial de límites de Groq.
+//   AI_MODEL_4   (opcional)    cuarto modelo de Groq (misma clave y
+//                        dirección). Sin valor por defecto: el eslabón
+//                        solo existe si la variable está definida.
 //   AI_FALLBACK_API_KEY  (opcional) token del proveedor de respaldo
-//                        (Cloudflare Workers AI). Sin él no hay tercer
-//                        eslabón y la cadena es solo Groq 120b → 20b.
+//                        (Cloudflare Workers AI). Sin él no hay
+//                        eslabón de Cloudflare en la cadena.
 //   AI_FALLBACK_BASE_URL (opcional) dirección del respaldo; en Cloudflare
 //                        incluye el ID de cuenta:
 //                        https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1
 //   AI_FALLBACK_MODEL    (opcional) por defecto @cf/openai/gpt-oss-120b
+//   AI_LINK5_API_KEY / AI_LINK5_BASE_URL / AI_LINK5_MODEL (opcionales)
+//   AI_LINK6_* y AI_LINK7_*  (opcionales) eslabones genéricos extra,
+//                        definidos SOLO por variables: si un N (5, 6 o
+//                        7) tiene clave, dirección y modelo, se añade
+//                        al final de la cadena; si le falta alguna
+//                        pieza, ese eslabón se omite sin romper nada.
+//                        Así un proveedor nuevo se suma sin tocar el
+//                        código, solo cargando sus tres variables.
 
 const DEFAULT_BASE_URL = 'https://api.groq.com/openai/v1';
 const DEFAULT_MODEL = 'openai/gpt-oss-120b';
 const DEFAULT_MODEL_2 = 'openai/gpt-oss-20b';
+const DEFAULT_MODEL_3 = 'qwen/qwen3.8-27b';
 const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
@@ -92,45 +108,59 @@ export default async function handler(req, res) {
   const temperature = mode === 'routes' ? 0.9 : 0.85;
   const maxTokens = mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY;
 
-  // Payload para los eslabones de Groq (principal y segundo modelo).
+  // Payload para los eslabones de Groq. Solo GPT-OSS acepta los
+  // extras reasoning_effort/include_reasoning (otros modelos rechazan
+  // valores fuera de su conjunto con un 400); el resto va con el
+  // payload estándar de Groq. Razonamiento bajo = respuestas más
+  // rápidas y menos tokens gastados pensando; el razonamiento nunca
+  // se devuelve al navegador.
   const groqPayload = (m) => ({
     model: m,
     messages: fullMessages,
     temperature,
     max_tokens: maxTokens,
-    // Solo GPT-OSS acepta estos parámetros en Groq (otros modelos
-    // rechazan valores fuera de su conjunto con un 400). Razonamiento
-    // bajo = respuestas más rápidas y menos tokens gastados pensando;
-    // el razonamiento nunca se devuelve al navegador.
     ...(m.includes('gpt-oss')
       ? { reasoning_effort: 'low', include_reasoning: false }
       : {})
   });
 
-  // Eslabón 1: Groq con el modelo principal.
-  const primary = {
+  // Payload estándar compatible con OpenAI, para el respaldo y los
+  // eslabones genéricos. Si el modelo es gpt-oss se pide razonamiento
+  // bajo: en algunos proveedores el nivel por defecto es medio y ese
+  // razonamiento también cuenta dentro de max_tokens, así que sin
+  // esto podría gastar el presupuesto pensando y devolver la
+  // respuesta vacía.
+  const standardPayload = (m) => ({
+    model: m,
+    messages: fullMessages,
+    temperature,
+    max_tokens: maxTokens,
+    ...(m.includes('gpt-oss')
+      ? { reasoning_effort: 'low' }
+      : {})
+  });
+
+  // Eslabones de Groq: misma clave y misma dirección; en Groq el cupo
+  // diario es por modelo, así que cada eslabón sigue vivo cuando el
+  // anterior agota el suyo. Los tres primeros tienen modelo por
+  // defecto (los modelos de chat del plan gratuito según la tabla
+  // oficial de límites de Groq); el cuarto solo existe si AI_MODEL_4
+  // está definida, para poder sumar otro modelo de Groq el día que
+  // aparezca uno nuevo sin tocar el código.
+  const groqModels = [
+    model,
+    process.env.AI_MODEL_2 || DEFAULT_MODEL_2,
+    process.env.AI_MODEL_3 || DEFAULT_MODEL_3,
+    ...(process.env.AI_MODEL_4 ? [process.env.AI_MODEL_4] : [])
+  ];
+  const groqLinks = groqModels.map(m => ({
     baseUrl,
     apiKey,
-    payload: groqPayload(model)
-  };
+    payload: groqPayload(m)
+  }));
 
-  // Eslabón 2: Groq con el segundo modelo. Misma clave y misma
-  // dirección; en Groq el cupo diario es por modelo, así que este
-  // eslabón sigue vivo cuando el principal agota el suyo.
-  const model2 = process.env.AI_MODEL_2 || DEFAULT_MODEL_2;
-  const secondary = {
-    baseUrl,
-    apiKey,
-    payload: groqPayload(model2)
-  };
-
-  // Eslabón 3: proveedor de respaldo (Cloudflare Workers AI): solo
-  // existe si hay token y dirección configurados. Su payload usa
-  // parámetros estándar compatibles con OpenAI. Si el modelo es
-  // gpt-oss se pide razonamiento bajo, igual que en Groq: en
-  // Cloudflare el nivel por defecto es medio y ese razonamiento
-  // también cuenta dentro de max_tokens, así que sin esto podría
-  // gastar el presupuesto pensando y devolver la respuesta vacía.
+  // Eslabón de respaldo (Cloudflare Workers AI): solo existe si hay
+  // token y dirección configurados.
   const fallbackKey = process.env.AI_FALLBACK_API_KEY;
   const fallbackBaseUrl = (process.env.AI_FALLBACK_BASE_URL || '').replace(/\/+$/, '');
   const fallbackModel = process.env.AI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL;
@@ -138,21 +168,35 @@ export default async function handler(req, res) {
     ? {
         baseUrl: fallbackBaseUrl,
         apiKey: fallbackKey,
-        payload: {
-          model: fallbackModel,
-          messages: fullMessages,
-          temperature,
-          max_tokens: maxTokens,
-          ...(fallbackModel.includes('gpt-oss')
-            ? { reasoning_effort: 'low' }
-            : {})
-        }
+        payload: standardPayload(fallbackModel)
       }
     : null;
 
-  // La cadena, en orden. Sin token de respaldo, la cadena es solo
-  // Groq modelo principal → Groq segundo modelo.
-  const chain = [primary, secondary, ...(fallback ? [fallback] : [])];
+  // Eslabones genéricos extra (AI_LINK5_*, AI_LINK6_*, AI_LINK7_*):
+  // un proveedor nuevo se suma solo con variables de entorno, sin
+  // tocar el código. Cada N necesita clave, dirección y modelo; si
+  // falta alguna pieza, ese eslabón se omite sin romper nada.
+  const genericLinks = [];
+  for (const n of [5, 6, 7]) {
+    const linkKey = process.env[`AI_LINK${n}_API_KEY`];
+    const linkBaseUrl = (process.env[`AI_LINK${n}_BASE_URL`] || '').replace(/\/+$/, '');
+    const linkModel = process.env[`AI_LINK${n}_MODEL`];
+    if (linkKey && linkBaseUrl && linkModel) {
+      genericLinks.push({
+        baseUrl: linkBaseUrl,
+        apiKey: linkKey,
+        payload: standardPayload(linkModel)
+      });
+    }
+  }
+
+  // La cadena, en orden: modelos de Groq → respaldo (Cloudflare) →
+  // eslabones genéricos definidos por variables.
+  const chain = [
+    ...groqLinks,
+    ...(fallback ? [fallback] : []),
+    ...genericLinks
+  ];
 
   // Una llamada a un proveedor. Devuelve { text } o { detail, status,
   // retryAfterSec } si el proveedor respondió con error HTTP.
