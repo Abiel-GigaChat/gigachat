@@ -977,6 +977,22 @@ function scrollMessagesDown() {
 // "bóveda" y se sustituye por un marcador invisible, para que las fases
 // siguientes no lo re-procesen ni rompan su HTML. Los marcadores sin cerrar
 // quedan como texto literal.
+// Instrucciones fuera de rol (OOC), como en Emochi: un mensaje del usuario
+// que empieza con [OOC: ...] (también se acepta [OCC: y cualquier
+// capitalización, con espacios iniciales) NO es una escena de la historia:
+// es una orden directa para el bot. parseOOC devuelve la instrucción (el
+// texto tras el prefijo, recortando UN ']' final si lo trae) o null si el
+// mensaje no es OOC. Una acción normal como [Abiel sale de la habitación]
+// no es OOC, y un [OOC: sin cerrar también cuenta (la instrucción es todo
+// el resto del mensaje).
+function parseOOC(content) {
+  const m = String(content ?? '').match(/^\s*\[\s*(?:OOC|OCC)\s*:\s*/i);
+  if (!m) return null;
+  let rest = String(content).slice(m[0].length);
+  if (rest.trimEnd().endsWith(']')) rest = rest.trimEnd().slice(0, -1);
+  return rest.trim();
+}
+
 function renderRichText(text) {
   return String(text ?? '').split('\n').map(renderRichLine).join('\n');
 }
@@ -1028,9 +1044,25 @@ function renderMessages() {
     }
 
     const bubble = document.createElement('div');
-    bubble.className = 'msg ' + (m.role === 'user' ? 'user' : 'bot') + (state.selected.has(m.id) ? ' selected' : '');
+    // Solo los mensajes del usuario pueden ser OOC; un mensaje del bot que
+    // empiece con ese patrón se pinta como texto normal.
+    const oocText = m.role === 'user' ? parseOOC(m.content) : null;
+    bubble.className = 'msg ' + (m.role === 'user' ? 'user' : 'bot') + (oocText !== null ? ' ooc' : '') + (state.selected.has(m.id) ? ' selected' : '');
     bubble.dataset.msg = m.id;
-    bubble.innerHTML = renderRichText(m.content);
+    if (oocText !== null) {
+      // Burbuja OOC: etiqueta + la instrucción en texto plano (sin corchetes
+      // ni prefijo), sin pasar por renderRichText. El contenido guardado no
+      // se toca: editar y Copiar siguen trabajando sobre el texto crudo.
+      const tag = document.createElement('div');
+      tag.className = 'ooc-tag';
+      tag.textContent = 'Fuera de rol · OOC';
+      const body = document.createElement('div');
+      body.textContent = oocText;
+      bubble.appendChild(tag);
+      bubble.appendChild(body);
+    } else {
+      bubble.innerHTML = renderRichText(m.content);
+    }
 
     if (m.versions.length > 1) {
       const nav = document.createElement('div');
@@ -1229,7 +1261,8 @@ function buildSystemPrompt(extraInstruction) {
 - Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo.
 - Respuestas CORTAS: 1 o 2 párrafos, unas 45–70 palabras en total. Si en esta respuesta habla un personaje secundario, puedes llegar a unas 90 palabras con un tercer párrafo breve.
 - Avanza la historia en cada respuesta: que pase algo, aunque sea pequeño. No repitas el saludo ni el mensaje anterior.
-- La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.`);
+- La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.
+- INSTRUCCIONES FUERA DE ROL (OOC): a veces el lector te da una orden fuera de la historia, enmarcada en el historial como "(Instrucción fuera de rol del usuario: ...)". Es una DIRECCIÓN sobre cómo contar la historia, NO parte de la escena: obedécela desde esa respuesta en adelante, sin narrarla, sin tratarla como algo que pasó en el mundo de la historia y sin que ningún personaje la oiga o reaccione a ella. Si te pide que no digas los diálogos ni las acciones de su personaje, no lo hagas: concéntrate en el personaje principal, los secundarios y el entorno, y deja que el lector escriba lo suyo. No hace falta que confirmes la orden: aplícala y sigue la historia (una confirmación brevísima solo si es imprescindible aclarar algo).`);
   const persona = myPersona();
   if (persona) {
     const subject = persona.name || 'El personaje del usuario';
@@ -1260,7 +1293,19 @@ ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
 }
 
 function historyForApi(excludeLastAssistant = false) {
-  let msgs = state.messages.map(m => ({ role: m.role, content: m.content }));
+  let msgs = state.messages.map(m => {
+    // Los mensajes OOC del usuario llegan a la IA enmarcados como instrucción
+    // fuera de rol, para que el modelo los obedezca como dirección y no los
+    // narre como escena. El texto guardado queda intacto; solo cambia la
+    // copia que viaja a la API.
+    if (m.role === 'user') {
+      const ooc = parseOOC(m.content);
+      if (ooc !== null) {
+        return { role: m.role, content: `(Instrucción fuera de rol del usuario: ${ooc})` };
+      }
+    }
+    return { role: m.role, content: m.content };
+  });
   if (excludeLastAssistant) {
     while (msgs.length && msgs[msgs.length - 1].role === 'assistant') msgs.pop();
   }
