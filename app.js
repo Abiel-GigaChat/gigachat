@@ -965,6 +965,47 @@ function scrollMessagesDown() {
 // =====================================================================
 // RENDER DE MENSAJES + menú por presión larga
 // =====================================================================
+// Formato de escritura estilo Emochi dentro de los mensajes del chat:
+//   *texto*  -> pensamiento o mensaje de celular (itálica grisácea)
+//   "texto"  -> diálogo hablado en voz alta (negrita); acepta "..." y “...”
+//   [texto]  -> acción o acotación (negrita)
+// Primero se escapa el HTML (en contenido de texto basta neutralizar & < >;
+// las comillas no son peligrosas ahí y son marcadores de formato). Se
+// procesa línea a línea: los saltos se conservan con el white-space:pre-wrap
+// de .msg, igual que con el textContent de antes. Orden por línea: corchetes,
+// comillas y asteriscos; cada fragmento ya formateado se guarda en una
+// "bóveda" y se sustituye por un marcador invisible, para que las fases
+// siguientes no lo re-procesen ni rompan su HTML. Los marcadores sin cerrar
+// quedan como texto literal.
+function renderRichText(text) {
+  return String(text ?? '').split('\n').map(renderRichLine).join('\n');
+}
+
+function renderRichLine(line) {
+  let s = line.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const vault = [];
+  const keep = (html) => { vault.push(html); return '\u0001' + (vault.length - 1) + '\u0002'; };
+  const fmtStars = (t) => t.replace(/\*([^*\n]+)\*/g,
+    (m, inner) => keep(`<span class="fmt-thought">${inner}</span>`));
+  // 1) Corchetes: [acción]. Dentro puede haber diálogos y pensamientos.
+  s = s.replace(/\[([^\[\]]+)\]/g, (m, inner) => {
+    let body = inner
+      .replace(/"([^"]+)"/g, (m2, q) => keep(`<span class="fmt-speech">${q}</span>`))
+      .replace(/“([^”]+)”/g, (m2, q) => keep(`<span class="fmt-speech">${q}</span>`));
+    body = fmtStars(body);
+    return keep(`<span class="fmt-action">${body}</span>`);
+  });
+  // 2) Comillas: "diálogo" y “diálogo”. Dentro puede haber pensamientos.
+  s = s.replace(/"([^"]+)"/g, (m, q) => keep(`<span class="fmt-speech">${fmtStars(q)}</span>`));
+  s = s.replace(/“([^”]+)”/g, (m, q) => keep(`<span class="fmt-speech">${fmtStars(q)}</span>`));
+  // 3) Asteriscos: *pensamiento o mensaje de celular*.
+  s = fmtStars(s);
+  // Restaurar la bóveda (un marcador puede contener otros anteriores).
+  let prev;
+  do { prev = s; s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => vault[Number(i)]); } while (s !== prev);
+  return s;
+}
+
 function renderMessages() {
   const wrap = $('#messageList');
   const lastBotIdx = state.messages.map(m => m.role).lastIndexOf('assistant');
@@ -989,7 +1030,7 @@ function renderMessages() {
     const bubble = document.createElement('div');
     bubble.className = 'msg ' + (m.role === 'user' ? 'user' : 'bot') + (state.selected.has(m.id) ? ' selected' : '');
     bubble.dataset.msg = m.id;
-    bubble.textContent = m.content;
+    bubble.innerHTML = renderRichText(m.content);
 
     if (m.versions.length > 1) {
       const nav = document.createElement('div');
@@ -1178,8 +1219,13 @@ function buildSystemPrompt(extraInstruction) {
   parts.push(`PERSONAJE PRINCIPAL: te llamas ${c.name}. ${c.persona || ''}`);
   parts.push(`GÉNERO DEL PERSONAJE PRINCIPAL: ${genderInstruction(c.name, genderOf(c))}`);
   parts.push(`REGLAS DE NARRACIÓN (obligatorias):
-- Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo, y pon los diálogos del personaje en su propia voz, entre rayas (—…—).
-- NO uses asteriscos para acciones ni para nada.
+- Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo.
+- FORMATO DE ESCRITURA (obligatorio; la app muestra cada signo con su propio estilo):
+  · La narración va en texto plano, sin signos especiales.
+  · Los diálogos que un personaje dice EN VOZ ALTA van entre comillas: "hablo así" (se verán en negrita).
+  · Los PENSAMIENTOS y los mensajes de celular (SMS, WhatsApp, notas) van entre asteriscos: *pienso así* (se verán en itálica gris).
+  · Las acciones breves y las acotaciones van entre corchetes: [Elena se cruza de brazos] (se verán en negrita).
+  · Ejemplo completo: [Abiel se da cuenta de que Elena lo está engañando] Ella respira hondo y dice: "Necesitamos hablar". En el móvil de Abiel aparece un mensaje: *No me importa si es tu novio o no, solo no me vuelvas a escribir*
 - Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo.
 - Respuestas CORTAS: 1 o 2 párrafos, unas 45–70 palabras en total. Si en esta respuesta habla un personaje secundario, puedes llegar a unas 90 palabras con un tercer párrafo breve.
 - Avanza la historia en cada respuesta: que pase algo, aunque sea pequeño. No repitas el saludo ni el mensaje anterior.
@@ -1199,7 +1245,7 @@ function buildSystemPrompt(extraInstruction) {
     parts.push(plines.join('\n'));
   }
   if (state.storyCharacters.length) {
-    parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes). Cuando el lector nombre a uno, le hable o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y sus palabras exactas entre rayas, con su personalidad. El personaje principal (${c.name}) solo reacciona después, brevemente:
+    parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes). Cuando el lector nombre a uno, le hable o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y sus palabras exactas entre comillas, con su personalidad y el mismo formato de escritura. El personaje principal (${c.name}) solo reacciona después, brevemente:
 ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
   }
   if (chat?.memory?.trim()) {
@@ -1237,10 +1283,22 @@ async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssist
   return data;
 }
 
-// Limpieza de seguridad: quita asteriscos y restos del título pegados al
-// nombre, y sustituye el marcador {{user}} si la IA lo escribe tal cual.
+// Limpieza de seguridad: CONSERVA el formato de escritura de la historia
+// (*pensamientos/mensajes de celular*, "diálogos en voz alta" y [acciones]),
+// que la app muestra con estilos, y retira solo el resto de markdown ajeno
+// que la IA pudiera colar (##, **, __, `código`, citas >). También quita los
+// restos del título pegados al nombre y sustituye el marcador {{user}} si
+// la IA lo escribe tal cual.
 function cleanReply(text, character) {
-  let out = String(text || '').replace(/\*/g, '').trim();
+  let out = String(text || '')
+    .replace(/^#{1,6}[ \t]+/gm, '')     // encabezados markdown
+    .replace(/\*\*([^*]+)\*\*/g, '$1') // **negrita markdown** -> su texto
+    .replace(/\*\*/g, '')               // ** sueltos
+    .replace(/__([^_]+)__/g, '$1')      // __negrita__ -> su texto
+    .replace(/__/g, '')
+    .replace(/`+/g, '')                 // acentos graves de código
+    .replace(/^[ \t]*>[ \t]?/gm, '')    // citas > al inicio de línea
+    .trim();
   if (character?.title) {
     const leaked = `${character.name} (${character.title})`;
     out = out.split(leaked).join(character.name);
@@ -1263,9 +1321,17 @@ function revealText(msg, fullText) {
     if (!fullText) { finish(); return; }
     const words = fullText.split(/(\s+)/);
     let i = 0;
+    let started = false;
     const step = () => {
       const bubble = document.querySelector(`[data-msg="${msg.id}"]`);
       if (!bubble) { finish(); return; }
+      if (!started) {
+        started = true;
+        // Si la burbuja ya traía contenido formateado (p. ej. al Rehacer, que
+        // renderiza antes de revelar), se limpia una vez para que el revelado
+        // palabra a palabra no lo duplique junto al texto crudo.
+        if ([...bubble.childNodes].some(n => n.nodeType === 1)) bubble.innerHTML = '';
+      }
       let node = null;
       for (const n of bubble.childNodes) { if (n.nodeType === 3) { node = n; break; } }
       if (!node) {
