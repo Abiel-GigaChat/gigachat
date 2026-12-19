@@ -7,9 +7,17 @@
 //   AI_API_KEY   (obligatoria) clave del proveedor de IA
 //   AI_BASE_URL  (opcional)    por defecto https://api.groq.com/openai/v1
 //   AI_MODEL     (opcional)    por defecto openai/gpt-oss-120b
+//   AI_FALLBACK_API_KEY  (opcional) token del proveedor de respaldo
+//                        (Cloudflare Workers AI). Sin él no hay respaldo
+//                        y todo se comporta exactamente como siempre.
+//   AI_FALLBACK_BASE_URL (opcional) dirección del respaldo; en Cloudflare
+//                        incluye el ID de cuenta:
+//                        https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1
+//   AI_FALLBACK_MODEL    (opcional) por defecto @cf/openai/gpt-oss-120b
 
 const DEFAULT_BASE_URL = 'https://api.groq.com/openai/v1';
 const DEFAULT_MODEL = 'openai/gpt-oss-120b';
+const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
 const MAX_MESSAGES = 14;        // mensajes de historial que se reenvían como máximo
@@ -62,45 +70,85 @@ export default async function handler(req, res) {
   const baseUrl = (process.env.AI_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, '');
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
 
-  const payload = {
-    model,
-    messages: [
-      ...(system ? [{ role: 'system', content: system }] : []),
-      ...messages
-    ],
-    temperature: mode === 'routes' ? 0.9 : 0.85,
-    max_tokens: mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY,
-    // Solo GPT-OSS acepta estos parámetros en Groq (otros modelos
-    // rechazan valores fuera de su conjunto con un 400). Razonamiento
-    // bajo = respuestas más rápidas y menos tokens gastados pensando;
-    // el razonamiento nunca se devuelve al navegador.
-    ...(model.includes('gpt-oss')
-      ? { reasoning_effort: 'low', include_reasoning: false }
-      : {})
+  const fullMessages = [
+    ...(system ? [{ role: 'system', content: system }] : []),
+    ...messages
+  ];
+  const temperature = mode === 'routes' ? 0.9 : 0.85;
+  const maxTokens = mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY;
+
+  // Proveedor principal (Groq).
+  const primary = {
+    baseUrl,
+    apiKey,
+    payload: {
+      model,
+      messages: fullMessages,
+      temperature,
+      max_tokens: maxTokens,
+      // Solo GPT-OSS acepta estos parámetros en Groq (otros modelos
+      // rechazan valores fuera de su conjunto con un 400). Razonamiento
+      // bajo = respuestas más rápidas y menos tokens gastados pensando;
+      // el razonamiento nunca se devuelve al navegador.
+      ...(model.includes('gpt-oss')
+        ? { reasoning_effort: 'low', include_reasoning: false }
+        : {})
+    }
   };
 
-  // Una llamada al proveedor. Devuelve { text } o { detail, status,
+  // Proveedor de respaldo (Cloudflare Workers AI): solo existe si hay
+  // token y dirección configurados. Su payload usa parámetros estándar
+  // compatibles con OpenAI. Si el modelo es gpt-oss se pide
+  // razonamiento bajo, igual que en Groq: en Cloudflare el nivel por
+  // defecto es medio y ese razonamiento también cuenta dentro de
+  // max_tokens, así que sin esto podría gastar el presupuesto
+  // pensando y devolver la respuesta vacía o cortada.
+  const fallbackKey = process.env.AI_FALLBACK_API_KEY;
+  const fallbackBaseUrl = (process.env.AI_FALLBACK_BASE_URL || '').replace(/\/+$/, '');
+  const fallbackModel = process.env.AI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL;
+  const fallback = fallbackKey && fallbackBaseUrl
+    ? {
+        baseUrl: fallbackBaseUrl,
+        apiKey: fallbackKey,
+        payload: {
+          model: fallbackModel,
+          messages: fullMessages,
+          temperature,
+          max_tokens: maxTokens,
+          ...(fallbackModel.includes('gpt-oss')
+            ? { reasoning_effort: 'low' }
+            : {})
+        }
+      }
+    : null;
+
+  // Una llamada a un proveedor. Devuelve { text } o { detail, status,
   // retryAfterSec } si el proveedor respondió con error HTTP.
-  const attempt = async () => {
-    const upstream = await fetch(`${baseUrl}/chat/completions`, {
+  const attempt = async (provider) => {
+    const upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Authorization': `Bearer ${apiKey}`
+        'Authorization': `Bearer ${provider.apiKey}`
       },
-      body: JSON.stringify(payload)
+      body: JSON.stringify(provider.payload)
     });
     const data = await upstream.json().catch(() => null);
     if (!upstream.ok) {
       const retryAfter = parseFloat(upstream.headers?.get?.('retry-after'));
       return {
-        detail: data?.error?.message || `El proveedor de IA respondió ${upstream.status}.`,
+        // Groq usa error.message; Cloudflare usa errors[0].message.
+        detail: data?.error?.message || data?.errors?.[0]?.message
+          || `El proveedor de IA respondió ${upstream.status}.`,
         status: upstream.status,
         retryAfterSec: Number.isFinite(retryAfter) ? retryAfter : null
       };
     }
     return { text: data?.choices?.[0]?.message?.content?.trim() || '' };
   };
+
+  // ¿El error es de cupo diario (no se arregla esperando unos minutos)?
+  const isDailyLimit = (r) => /per day|daily|\bTPD\b|\bRPD\b|neurons/i.test(r?.detail || '');
 
   // Traduce un error del proveedor a un mensaje claro en español.
   // El detalle crudo (en inglés, con ids internos de la cuenta) queda
@@ -111,7 +159,7 @@ export default async function handler(req, res) {
       // Límite del nivel gratuito: con mucha gente a la vez es el
       // error esperado. Distinguimos el cupo del día (vuelve mañana)
       // del límite por minuto (vuelve en unos minutos).
-      const daily = /per day|\bTPD\b|\bRPD\b/i.test(r.detail || '');
+      const daily = isDailyLimit(r);
       res.status(429).json({
         error: daily
           ? '⏳ Hay mucha gente usando GigaChat y la IA llegó a su límite gratuito de hoy. Tu chat queda guardado: vuelve a intentarlo más tarde.'
@@ -125,32 +173,63 @@ export default async function handler(req, res) {
   // ¿El texto sirve? En modo rutas además debe producir al menos una ruta.
   const usable = (t) => !!t && (mode !== 'routes' || parseRoutes(t).length > 0);
 
-  try {
-    let r = await attempt();
+  // Flujo completo contra un proveedor: la llamada, un reintento corto
+  // si hay límite por minuto y un reintento si la respuesta vino vacía
+  // o inservible. Devuelve { text } o { errorResult }.
+  const runFlow = async (provider) => {
+    let r = await attempt(provider);
     // Límite por minuto con espera corta: un solo reintento tras la
     // espera que pide el proveedor (máx. 4 s) suele salvar la respuesta
     // sin que el usuario vea ningún error.
     if (r.detail && r.status === 429 && r.retryAfterSec !== null && r.retryAfterSec <= 4) {
       await new Promise(resolve => setTimeout(resolve, r.retryAfterSec * 1000 + 250));
-      r = await attempt();
+      r = await attempt(provider);
     }
-    if (r.detail) {
-      sendProviderError(r);
-      return;
-    }
+    if (r.detail) return { errorResult: r };
     let text = r.text;
 
     if (!usable(text)) {
       // Los modelos de razonamiento a veces gastan todo el presupuesto de
       // tokens pensando y devuelven el contenido vacío: un reintento suele
       // bastar. Nunca se devuelve un 200 vacío al cliente.
-      const r2 = await attempt();
-      if (r2.detail) {
-        sendProviderError(r2);
-        return;
-      }
+      const r2 = await attempt(provider);
+      if (r2.detail) return { errorResult: r2 };
       if (r2.text) text = r2.text;
     }
+    return { text: text || '' };
+  };
+
+  try {
+    let outcome = await runFlow(primary);
+
+    // Respaldo: solo cuando el resultado final del proveedor principal
+    // es un error de límite (429: el cupo diario agotado, o un límite
+    // por minuto que ni con el reintento se resolvió). Primero se agota
+    // toda la lógica de Groq; cualquier otro error (p. ej. un 500)
+    // mantiene el comportamiento de siempre, sin llamadas duplicadas.
+    if (outcome.errorResult && outcome.errorResult.status === 429 && fallback) {
+      console.error('Proveedor principal en límite (429); probando el respaldo.');
+      const fb = await runFlow(fallback);
+      if (fb.errorResult) {
+        // Ambos proveedores fallaron: recién ahora sale el mensaje
+        // amable. Si cualquiera de los dos marcó cupo diario, el
+        // mensaje es el de "límite de hoy" y no el de "unos minutos".
+        const dailySrc = isDailyLimit(fb.errorResult)
+          ? fb.errorResult
+          : (isDailyLimit(outcome.errorResult) ? outcome.errorResult : fb.errorResult);
+        sendProviderError({ status: fb.errorResult.status, detail: dailySrc.detail });
+        return;
+      }
+      // El respaldo respondió (texto, o vacío con el mismo trato que
+      // un vacío del principal). El usuario no nota el cambio.
+      outcome = fb;
+    }
+
+    if (outcome.errorResult) {
+      sendProviderError(outcome.errorResult);
+      return;
+    }
+    const text = outcome.text;
 
     if (!text) {
       res.status(502).json({ error: 'La IA devolvió una respuesta vacía. Inténtalo de nuevo.' });
