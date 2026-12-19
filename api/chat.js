@@ -3,13 +3,21 @@
 // La clave de la IA vive SOLO en variables de entorno del servidor (Vercel),
 // nunca llega al navegador.
 //
+// Cadena de proveedores: se intenta en orden y solo se avanza al
+// siguiente eslabón cuando el anterior agota su cupo (429). Los cupos
+// gratuitos de Groq son POR MODELO, así que el segundo modelo de Groq
+// tiene su propio cupo diario, separado del principal, con la misma
+// clave. El usuario nunca nota qué eslabón respondió.
+//
 // Variables de entorno (Vercel → Settings → Environment Variables):
 //   AI_API_KEY   (obligatoria) clave del proveedor de IA
 //   AI_BASE_URL  (opcional)    por defecto https://api.groq.com/openai/v1
 //   AI_MODEL     (opcional)    por defecto openai/gpt-oss-120b
+//   AI_MODEL_2   (opcional)    segundo modelo de Groq (misma clave, otro
+//                        cupo); por defecto openai/gpt-oss-20b
 //   AI_FALLBACK_API_KEY  (opcional) token del proveedor de respaldo
-//                        (Cloudflare Workers AI). Sin él no hay respaldo
-//                        y todo se comporta exactamente como siempre.
+//                        (Cloudflare Workers AI). Sin él no hay tercer
+//                        eslabón y la cadena es solo Groq 120b → 20b.
 //   AI_FALLBACK_BASE_URL (opcional) dirección del respaldo; en Cloudflare
 //                        incluye el ID de cuenta:
 //                        https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1
@@ -17,10 +25,11 @@
 
 const DEFAULT_BASE_URL = 'https://api.groq.com/openai/v1';
 const DEFAULT_MODEL = 'openai/gpt-oss-120b';
+const DEFAULT_MODEL_2 = 'openai/gpt-oss-20b';
 const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
-const MAX_MESSAGES = 14;        // mensajes de historial que se reenvían como máximo
+const MAX_HISTORY_MESSAGES = 40; // mensajes de historial que se reenvían tras el sistema
 const MAX_CONTENT_CHARS = 4000; // por mensaje
 const MAX_SYSTEM_CHARS = 6000;
 // GPT-OSS razona antes de responder y ese razonamiento cuenta dentro del
@@ -59,7 +68,7 @@ export default async function handler(req, res) {
 
   const messages = rawMessages
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
-    .slice(-MAX_MESSAGES)
+    .slice(-MAX_HISTORY_MESSAGES)
     .map(m => ({ role: m.role, content: m.content.slice(0, MAX_CONTENT_CHARS) }));
 
   if (messages.length === 0) {
@@ -70,39 +79,58 @@ export default async function handler(req, res) {
   const baseUrl = (process.env.AI_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, '');
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
 
-  const fullMessages = [
+  let fullMessages = [
     ...(system ? [{ role: 'system', content: system }] : []),
     ...messages
   ];
+  // Red de seguridad: si el conjunto recibido es muy largo, se reenvía
+  // el primer mensaje (el sistema que arma el cliente) + los últimos 40.
+  // Así ningún eslabón gasta su cupo en historiales infinitos.
+  if (fullMessages.length > MAX_HISTORY_MESSAGES + 1) {
+    fullMessages = [fullMessages[0], ...fullMessages.slice(-MAX_HISTORY_MESSAGES)];
+  }
   const temperature = mode === 'routes' ? 0.9 : 0.85;
   const maxTokens = mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY;
 
-  // Proveedor principal (Groq).
+  // Payload para los eslabones de Groq (principal y segundo modelo).
+  const groqPayload = (m) => ({
+    model: m,
+    messages: fullMessages,
+    temperature,
+    max_tokens: maxTokens,
+    // Solo GPT-OSS acepta estos parámetros en Groq (otros modelos
+    // rechazan valores fuera de su conjunto con un 400). Razonamiento
+    // bajo = respuestas más rápidas y menos tokens gastados pensando;
+    // el razonamiento nunca se devuelve al navegador.
+    ...(m.includes('gpt-oss')
+      ? { reasoning_effort: 'low', include_reasoning: false }
+      : {})
+  });
+
+  // Eslabón 1: Groq con el modelo principal.
   const primary = {
     baseUrl,
     apiKey,
-    payload: {
-      model,
-      messages: fullMessages,
-      temperature,
-      max_tokens: maxTokens,
-      // Solo GPT-OSS acepta estos parámetros en Groq (otros modelos
-      // rechazan valores fuera de su conjunto con un 400). Razonamiento
-      // bajo = respuestas más rápidas y menos tokens gastados pensando;
-      // el razonamiento nunca se devuelve al navegador.
-      ...(model.includes('gpt-oss')
-        ? { reasoning_effort: 'low', include_reasoning: false }
-        : {})
-    }
+    payload: groqPayload(model)
   };
 
-  // Proveedor de respaldo (Cloudflare Workers AI): solo existe si hay
-  // token y dirección configurados. Su payload usa parámetros estándar
-  // compatibles con OpenAI. Si el modelo es gpt-oss se pide
-  // razonamiento bajo, igual que en Groq: en Cloudflare el nivel por
-  // defecto es medio y ese razonamiento también cuenta dentro de
-  // max_tokens, así que sin esto podría gastar el presupuesto
-  // pensando y devolver la respuesta vacía o cortada.
+  // Eslabón 2: Groq con el segundo modelo. Misma clave y misma
+  // dirección; en Groq el cupo diario es por modelo, así que este
+  // eslabón sigue vivo cuando el principal agota el suyo.
+  const model2 = process.env.AI_MODEL_2 || DEFAULT_MODEL_2;
+  const secondary = {
+    baseUrl,
+    apiKey,
+    payload: groqPayload(model2)
+  };
+
+  // Eslabón 3: proveedor de respaldo (Cloudflare Workers AI): solo
+  // existe si hay token y dirección configurados. Su payload usa
+  // parámetros estándar compatibles con OpenAI. Si el modelo es
+  // gpt-oss se pide razonamiento bajo, igual que en Groq: en
+  // Cloudflare el nivel por defecto es medio y ese razonamiento
+  // también cuenta dentro de max_tokens, así que sin esto podría
+  // gastar el presupuesto pensando y devolver la respuesta vacía.
   const fallbackKey = process.env.AI_FALLBACK_API_KEY;
   const fallbackBaseUrl = (process.env.AI_FALLBACK_BASE_URL || '').replace(/\/+$/, '');
   const fallbackModel = process.env.AI_FALLBACK_MODEL || DEFAULT_FALLBACK_MODEL;
@@ -121,6 +149,10 @@ export default async function handler(req, res) {
         }
       }
     : null;
+
+  // La cadena, en orden. Sin token de respaldo, la cadena es solo
+  // Groq modelo principal → Groq segundo modelo.
+  const chain = [primary, secondary, ...(fallback ? [fallback] : [])];
 
   // Una llamada a un proveedor. Devuelve { text } o { detail, status,
   // retryAfterSec } si el proveedor respondió con error HTTP.
@@ -200,33 +232,37 @@ export default async function handler(req, res) {
   };
 
   try {
-    let outcome = await runFlow(primary);
-
-    // Respaldo: solo cuando el resultado final del proveedor principal
-    // es un error de límite (429: el cupo diario agotado, o un límite
-    // por minuto que ni con el reintento se resolvió). Primero se agota
-    // toda la lógica de Groq; cualquier otro error (p. ej. un 500)
-    // mantiene el comportamiento de siempre, sin llamadas duplicadas.
-    if (outcome.errorResult && outcome.errorResult.status === 429 && fallback) {
-      console.error('Proveedor principal en límite (429); probando el respaldo.');
-      const fb = await runFlow(fallback);
-      if (fb.errorResult) {
-        // Ambos proveedores fallaron: recién ahora sale el mensaje
-        // amable. Si cualquiera de los dos marcó cupo diario, el
-        // mensaje es el de "límite de hoy" y no el de "unos minutos".
-        const dailySrc = isDailyLimit(fb.errorResult)
-          ? fb.errorResult
-          : (isDailyLimit(outcome.errorResult) ? outcome.errorResult : fb.errorResult);
-        sendProviderError({ status: fb.errorResult.status, detail: dailySrc.detail });
-        return;
+    // Se recorre la cadena en orden. Solo se avanza al siguiente
+    // eslabón cuando el anterior termina en error de cupo (429: el
+    // cupo diario agotado, o un límite por minuto que ni con el
+    // reintento se resolvió). Cualquier otro error (p. ej. un 500)
+    // detiene la cadena y mantiene el comportamiento de siempre,
+    // sin llamadas duplicadas.
+    const quotaErrors = [];
+    let outcome = null;
+    for (let i = 0; i < chain.length; i++) {
+      outcome = await runFlow(chain[i]);
+      if (!outcome.errorResult) break;
+      if (outcome.errorResult.status !== 429) break;
+      quotaErrors.push(outcome.errorResult);
+      if (i < chain.length - 1) {
+        console.error('Eslabón en límite (429); probando el siguiente de la cadena.');
       }
-      // El respaldo respondió (texto, o vacío con el mismo trato que
-      // un vacío del principal). El usuario no nota el cambio.
-      outcome = fb;
     }
 
     if (outcome.errorResult) {
-      sendProviderError(outcome.errorResult);
+      if (outcome.errorResult.status === 429) {
+        // Todos los eslabones disponibles agotaron su cupo: recién
+        // ahora sale el mensaje amable. Si cualquiera marcó cupo
+        // diario, el mensaje es el de "límite de hoy" y no el de
+        // "unos minutos".
+        const daily = quotaErrors.find(isDailyLimit);
+        sendProviderError(daily
+          ? { status: 429, detail: daily.detail }
+          : outcome.errorResult);
+      } else {
+        sendProviderError(outcome.errorResult);
+      }
       return;
     }
     const text = outcome.text;
