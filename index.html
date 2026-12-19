@@ -115,6 +115,14 @@
             <option value="no_binario" selected>No binario</option>
           </select>
         </label>
+        <div class="field"><span>Imagen del personaje (opcional)</span>
+          <div id="cfImagePreview" class="img-preview"><span class="muted small">Sin imagen: se usará el degradado con la inicial</span></div>
+          <div class="img-picker-row">
+            <input id="cfImage" type="file" accept="image/*">
+            <button id="cfImageRemoveBtn" class="btn small ghost hidden" type="button">Quitar</button>
+          </div>
+          <small class="muted" id="cfImageNote">Se recorta y comprime automáticamente al subirla.</small>
+        </div>
         <label class="field"><span>Descripción</span>
           <textarea id="cfDescription" rows="3" placeholder="¿Quién es? ¿Cómo es su mundo?"></textarea>
         </label>
@@ -160,6 +168,7 @@
     <section id="view-chat" class="view hidden chat-view">
       <div class="chat-header">
         <button class="btn ghost back-btn" data-back="chats">←</button>
+        <span id="chatCharAvatar" class="chat-char-avatar"></span>
         <button id="chatCharName" class="chat-title-btn" type="button"></button>
         <button id="chatSettingsBtn" class="btn ghost" type="button">⚙ Ajustes</button>
       </div>
@@ -241,6 +250,16 @@
   <div class="sheet wide">
     <h2>Mi personaje</h2>
     <p class="muted small">Este personaje se usa en todos tus chats.</p>
+    <div class="field"><span>Foto de tu personaje</span>
+      <div class="img-picker-row">
+        <span id="peAvatarPreview"></span>
+        <div class="img-picker-side">
+          <input id="peImage" type="file" accept="image/*">
+          <button id="peImageRemoveBtn" class="btn small ghost hidden" type="button">Quitar foto</button>
+          <small class="muted" id="peImageNote"></small>
+        </div>
+      </div>
+    </div>
     <label class="field"><span>Nombre</span>
       <input id="peName" type="text" maxlength="60" placeholder="El nombre con el que apareces en las historias">
     </label>
