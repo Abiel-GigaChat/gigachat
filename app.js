@@ -105,8 +105,22 @@ function initials(name) {
   return String(name || '?').trim().split(/\s+/).slice(0, 2).map(w => w[0]).join('').toUpperCase();
 }
 function portraitHTML(character, cls) {
+  // Con imagen subida se muestra la foto (cover); sin imagen, el retrato de
+  // siempre: degradado + iniciales del nombre.
+  if (character.image_url) {
+    return `<div class="${cls} has-img"><img src="${esc(character.image_url)}" alt="${esc(character.name)}" loading="lazy"></div>`;
+  }
   const [a, b] = gradientFor(character);
   return `<div class="${cls}" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(character.name))}</div>`;
+}
+// Círculo pequeño (listas de chats y de «Tus personajes creados»): foto si
+// el personaje tiene image_url; si no, degradado + iniciales.
+function avatarCircleHTML(character) {
+  if (character.image_url) {
+    return `<span class="avatar-circle has-img"><img src="${esc(character.image_url)}" alt="" loading="lazy"></span>`;
+  }
+  const [a, b] = gradientFor(character);
+  return `<span class="avatar-circle" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(character.name))}</span>`;
 }
 function fmtDate(iso) {
   try { return new Date(iso).toLocaleDateString('es', { day: 'numeric', month: 'short' }); }
@@ -240,6 +254,90 @@ function fillUser(text) {
 }
 
 // =====================================================================
+// IMÁGENES: subida a Supabase Storage (bucket público «avatars»)
+// =====================================================================
+// Retratos de personajes y foto de la Persona. Solo usuarios CON CUENTA:
+// las políticas del bucket solo dejan escribir dentro de la carpeta
+// propia (<uid>/...), así que un invitado no tiene dónde subir y la app
+// se lo dice en vez de intentarlo. La imagen se redimensiona en el
+// navegador (canvas, lado mayor 768 px) y se exporta como JPEG 0.85
+// ANTES de subir: el archivo final pesa decenas de KB, muy por debajo
+// del límite de 512 KB del bucket. Los 8 integrados no tienen image_url:
+// siguen con su degradado + inicial de siempre.
+const IMAGE_BUCKET = 'avatars';
+const IMAGE_MAX_ORIGIN_BYTES = 8 * 1024 * 1024; // origen máximo aceptado: 8 MB
+const IMAGE_MAX_SIDE = 768;                     // lado mayor tras redimensionar
+const IMAGE_JPEG_QUALITY = 0.85;
+
+// Validación pura del archivo elegido: debe ser una imagen (el SVG se
+// rechaza aparte: el canvas no lo trata bien en todos los navegadores)
+// y no pasar de IMAGE_MAX_ORIGIN_BYTES en origen.
+function validateImageFile(file) {
+  if (!file) return { ok: false, error: 'No se eligió ningún archivo.' };
+  const type = String(file.type || '');
+  if (!type.startsWith('image/') || type === 'image/svg+xml') {
+    return { ok: false, error: 'Ese archivo no es una imagen válida. Elige una foto (JPG, PNG o WebP).' };
+  }
+  if (file.size > IMAGE_MAX_ORIGIN_BYTES) {
+    return { ok: false, error: 'La imagen es demasiado grande (más de 8 MB). Elige una más ligera.' };
+  }
+  return { ok: true };
+}
+// Rutas dentro del bucket: siempre dentro de la carpeta del propio uid,
+// que es lo único que las políticas de Storage permiten escribir.
+function charImagePath(userId, ts) { return `${userId}/char-${ts}.jpg`; }
+function personaImagePath(userId) { return `${userId}/persona.jpg`; }
+
+// Redimensiona la imagen en un canvas y la devuelve como Blob JPEG.
+function processImageFile(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const scale = Math.min(1, IMAGE_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+        const w = Math.max(1, Math.round(img.naturalWidth * scale));
+        const h = Math.max(1, Math.round(img.naturalHeight * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w; canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        URL.revokeObjectURL(url);
+        canvas.toBlob(
+          (b) => b ? resolve(b) : reject(new Error('No se pudo procesar la imagen.')),
+          'image/jpeg', IMAGE_JPEG_QUALITY);
+      } catch (e) { URL.revokeObjectURL(url); reject(e); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('No se pudo leer esa imagen.')); };
+    img.src = url;
+  });
+}
+
+// Sube un Blob ya procesado y devuelve su URL pública.
+async function uploadImageBlob(blob, path, { upsert = false } = {}) {
+  if (!sb || !loggedIn()) throw new Error('Inicia sesión para subir imágenes.');
+  const { error } = await sb.storage.from(IMAGE_BUCKET)
+    .upload(path, blob, { contentType: 'image/jpeg', upsert });
+  if (error) throw new Error(error.message);
+  return sb.storage.from(IMAGE_BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
+// Los campos de imagen solo funcionan con cuenta: al invitado se le
+// deshabilita el selector y se le explica por qué.
+function updateImageFieldStates() {
+  const can = loggedIn() && !!sb;
+  const cf = $('#cfImage');
+  if (cf) cf.disabled = !can;
+  const cfNote = $('#cfImageNote');
+  if (cfNote) cfNote.textContent = can
+    ? 'Se recorta y comprime automáticamente al subirla.'
+    : 'Inicia sesión para subir imágenes.';
+  const pe = $('#peImage');
+  if (pe) pe.disabled = !can;
+  const peNote = $('#peImageNote');
+  if (peNote) peNote.textContent = can ? '' : 'Inicia sesión para subir imágenes.';
+}
+
+// =====================================================================
 // ARRANQUE: puerta +18 → sesión / invitado → app
 // =====================================================================
 document.addEventListener('DOMContentLoaded', init);
@@ -324,6 +422,10 @@ function bindChrome() {
 
   $('#searchInput').addEventListener('input', (e) => { state.search = e.target.value.trim().toLowerCase(); renderExplore(); });
   $('#createForm').addEventListener('submit', onCreateCharacter);
+  $('#cfImage').addEventListener('change', onCharImagePicked);
+  $('#cfImageRemoveBtn').addEventListener('click', clearCharImagePick);
+  $('#peImage').addEventListener('change', onPersonaImagePicked);
+  $('#peImageRemoveBtn').addEventListener('click', onPersonaImageRemove);
 
   $('#sendBtn').addEventListener('click', onSend);
   // Enter = salto de línea (como en Emochi): NO se intercepta; se envía solo con el botón.
@@ -362,7 +464,7 @@ function showView(name) {
   window.scrollTo({ top: 0 });
   if (name === 'chats') renderChatList();
   if (name === 'cuenta') renderAccount();
-  if (name === 'crear') renderMyCharacters();
+  if (name === 'crear') { renderMyCharacters(); updateImageFieldStates(); }
 }
 
 function renderTopbarUser() {
@@ -811,10 +913,9 @@ async function renderChatList() {
   wrap.innerHTML = chats.map(chat => {
     const c = getCharacter(chat.character_id);
     if (!c) return '';
-    const [a, b] = gradientFor(c);
     return `
     <button class="list-item" data-chat="${chat.id}" type="button">
-      <span class="avatar-circle" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(c.name))}</span>
+      ${avatarCircleHTML(c)}
       <span class="li-main">
         <span class="li-title">${esc(c.name)}</span>
         <span class="li-sub">${esc(chat.title || '')} · ${fmtDate(chat.updated_at)}</span>
@@ -850,6 +951,7 @@ async function openChat(chat) {
   $('#routePanel').classList.add('hidden');
   $('#routePanel').innerHTML = '';
   $('#chatCharName').textContent = state.currentCharacter ? state.currentCharacter.name : 'Chat';
+  $('#chatCharAvatar').innerHTML = state.currentCharacter ? avatarCircleHTML(state.currentCharacter) : '';
   renderMessages();
   showView('chat');
   scrollMessagesDown();
@@ -1376,12 +1478,76 @@ async function onResetChat() {
 // =====================================================================
 // CREAR PERSONAJE
 // =====================================================================
+// Imagen elegida en el formulario, aún sin subir: se valida al elegirla
+// y se procesa (canvas) en segundo plano; al crear el personaje se sube
+// primero y su URL pública entra en el payload como image_url.
+let charImagePick = null; // { ready: Promise<Blob>, blob, url }
+function onCharImagePicked(e) {
+  const file = e.target.files?.[0];
+  clearCharImagePick();
+  if (!file) { renderCharImagePreview(); return; }
+  const v = validateImageFile(file);
+  if (!v.ok) { toast(v.error, 4200); e.target.value = ''; renderCharImagePreview(); return; }
+  const ready = processImageFile(file);
+  const pick = { ready, blob: null, url: null };
+  charImagePick = pick;
+  ready.then((blob) => {
+    if (charImagePick !== pick) return;
+    pick.blob = blob;
+    pick.url = URL.createObjectURL(blob);
+    renderCharImagePreview();
+  }).catch((err) => {
+    if (charImagePick !== pick) return;
+    charImagePick = null;
+    toast(err.message || 'No se pudo procesar la imagen.', 4200);
+    renderCharImagePreview();
+  });
+  renderCharImagePreview();
+}
+function clearCharImagePick() {
+  if (charImagePick?.url) URL.revokeObjectURL(charImagePick.url);
+  charImagePick = null;
+  const input = $('#cfImage');
+  if (input) input.value = '';
+  renderCharImagePreview();
+}
+function renderCharImagePreview() {
+  const box = $('#cfImagePreview');
+  if (!box) return;
+  const removeBtn = $('#cfImageRemoveBtn');
+  if (charImagePick?.url) {
+    box.innerHTML = `<img src="${charImagePick.url}" alt="">`;
+    box.classList.add('has-img');
+    removeBtn?.classList.remove('hidden');
+  } else if (charImagePick) {
+    box.innerHTML = '<span class="muted small">Procesando imagen…</span>';
+    box.classList.remove('has-img');
+    removeBtn?.classList.remove('hidden');
+  } else {
+    box.innerHTML = '<span class="muted small">Sin imagen: se usará el degradado con la inicial</span>';
+    box.classList.remove('has-img');
+    removeBtn?.classList.add('hidden');
+  }
+}
+
 async function onCreateCharacter(e) {
   e.preventDefault();
   const err = $('#cfError');
   err.classList.add('hidden');
   const name = $('#cfName').value.trim();
   if (!name) { err.textContent = 'El personaje necesita un nombre.'; err.classList.remove('hidden'); return; }
+  // Si eligió imagen, se sube ANTES de crear: si la subida falla, no se
+  // crea un personaje "a medias" sin su foto; se avisa y puede reintentar.
+  let imageUrl = null;
+  if (charImagePick) {
+    try {
+      const blob = charImagePick.blob || await charImagePick.ready;
+      imageUrl = await uploadImageBlob(blob, charImagePath(myId(), Date.now()));
+    } catch (e2) {
+      err.textContent = 'No se pudo subir la imagen: ' + e2.message;
+      err.classList.remove('hidden'); return;
+    }
+  }
   // OJO: el título NO tiene límite de caracteres, a propósito.
   const payload = {
     name,
@@ -1392,6 +1558,9 @@ async function onCreateCharacter(e) {
     persona: $('#cfPersona').value.trim(),
     greeting: $('#cfGreeting').value.trim()
   };
+  // image_url solo se manda si de verdad se subió una imagen: así el
+  // insert nunca depende de la columna cuando no hay foto.
+  if (imageUrl) payload.image_url = imageUrl;
   let created = null;
   if (loggedIn() && sb) {
     const { data, error } = await sb.from('characters')
@@ -1406,6 +1575,7 @@ async function onCreateCharacter(e) {
   created.gradient = gradientFor(created);
   state.characters.push(created);
   e.target.reset();
+  clearCharImagePick();
   renderExplore(); renderMyCharacters();
   toast('Personaje creado: ' + name);
   openCharacter(created.id, 'crear');
@@ -1415,18 +1585,15 @@ async function renderMyCharacters() {
   const wrap = $('#myCharacters');
   if (!wrap) return;
   const mine = state.characters.filter(c => !c.is_builtin && (loggedIn() ? c.owner_id === myId() : c.owner_id === 'guest'));
-  wrap.innerHTML = mine.map(c => {
-    const [a, b] = gradientFor(c);
-    return `
+  wrap.innerHTML = mine.map(c => `
     <button class="list-item" data-mine="${c.id}" type="button">
-      <span class="avatar-circle" style="background:linear-gradient(135deg,${a},${b})">${esc(initials(c.name))}</span>
+      ${avatarCircleHTML(c)}
       <span class="li-main">
         <span class="li-title">${esc(c.name)}</span>
         <span class="li-sub">${esc(c.title || c.category)}</span>
       </span>
       <span class="muted">›</span>
-    </button>`;
-  }).join('') || '<p class="muted small">Todavía no has creado personajes.</p>';
+    </button>`).join('') || '<p class="muted small">Todavía no has creado personajes.</p>';
   wrap.querySelectorAll('[data-mine]').forEach(el =>
     el.addEventListener('click', () => openCharacter(el.dataset.mine, 'crear')));
 }
@@ -1440,6 +1607,25 @@ async function deleteMyCharacter(id) {
 // =====================================================================
 // CUENTA
 // =====================================================================
+// Avatar de la Persona, por prioridad: 1) su foto subida
+// (profiles.persona_avatar_url), 2) la foto de perfil de Google, 3) un
+// círculo con la inicial de su nombre. Solo con cuenta puede haber foto
+// subida (Storage exige carpeta propia con uid); el invitado usa el
+// respaldo 2/3 igual que en el resto de la app.
+function personaAvatarUrl() {
+  if (!loggedIn()) return null;
+  return state.profile?.persona_avatar_url
+    || state.profile?.avatar_url
+    || state.session?.user?.user_metadata?.avatar_url
+    || null;
+}
+function personaAvatarHTML() {
+  const url = personaAvatarUrl();
+  if (url) return `<img class="persona-avatar" src="${esc(url)}" alt="">`;
+  const name = myPersona()?.name || myDisplayName();
+  return `<span class="persona-avatar persona-avatar-fallback">${esc(initials(name))}</span>`;
+}
+
 // Tarjeta «Mi personaje»: resumen de la persona universal del usuario, con
 // su botón de edición. Se pinta en las dos ramas de renderAccount (cuenta e
 // invitado): la persona existe en ambos modos.
@@ -1462,6 +1648,7 @@ function renderPersonaCard() {
   }
   card.innerHTML = `
     <h3>Mi personaje</h3>
+    ${personaAvatarHTML()}
     ${body}
     <button id="editPersonaBtn" class="btn primary" type="button">Editar mi personaje</button>`;
   $('#editPersonaBtn').addEventListener('click', openPersonaModal);
@@ -1480,7 +1667,74 @@ function renderPersonaTagChips(selected) {
 const selectedPersonaTags = () =>
   Array.from(document.querySelectorAll('#peTags .chip.active')).map(b => b.dataset.tag);
 
+// Foto de la Persona dentro del modal: foto nueva elegida (aún sin
+// subir) y marca de "quitar la foto actual". La ruta en Storage es FIJA
+// (<uid>/persona.jpg) y se sube con upsert: reemplazar sobrescribe el
+// mismo archivo, sin acumular basura en el bucket.
+let personaImagePick = null; // { ready: Promise<Blob>, blob, url }
+let personaAvatarRemoved = false;
+function onPersonaImagePicked(e) {
+  const file = e.target.files?.[0];
+  clearPersonaImagePick();
+  if (!file) { renderPersonaAvatarPreview(); return; }
+  const v = validateImageFile(file);
+  if (!v.ok) { toast(v.error, 4200); e.target.value = ''; renderPersonaAvatarPreview(); return; }
+  personaAvatarRemoved = false;
+  const ready = processImageFile(file);
+  const pick = { ready, blob: null, url: null };
+  personaImagePick = pick;
+  ready.then((blob) => {
+    if (personaImagePick !== pick) return;
+    pick.blob = blob;
+    pick.url = URL.createObjectURL(blob);
+    renderPersonaAvatarPreview();
+  }).catch((err) => {
+    if (personaImagePick !== pick) return;
+    personaImagePick = null;
+    toast(err.message || 'No se pudo procesar la imagen.', 4200);
+    renderPersonaAvatarPreview();
+  });
+  renderPersonaAvatarPreview();
+}
+function clearPersonaImagePick() {
+  if (personaImagePick?.url) URL.revokeObjectURL(personaImagePick.url);
+  personaImagePick = null;
+  const input = $('#peImage');
+  if (input) input.value = '';
+}
+function onPersonaImageRemove() {
+  // Si había una foto nueva sin guardar, solo se descarta esa; si no, se
+  // marca la foto actual para borrarla de la base (y del bucket) al guardar.
+  if (personaImagePick) { clearPersonaImagePick(); }
+  else personaAvatarRemoved = true;
+  renderPersonaAvatarPreview();
+}
+function renderPersonaAvatarPreview() {
+  const wrap = $('#peAvatarPreview');
+  if (!wrap) return;
+  const removeBtn = $('#peImageRemoveBtn');
+  const savedUrl = loggedIn() ? state.profile?.persona_avatar_url : null;
+  if (personaImagePick?.url) {
+    wrap.innerHTML = `<img class="persona-avatar" src="${personaImagePick.url}" alt="">`;
+    removeBtn?.classList.remove('hidden');
+  } else if (personaImagePick) {
+    wrap.innerHTML = '<span class="muted small">Procesando…</span>';
+    removeBtn?.classList.remove('hidden');
+  } else if (personaAvatarRemoved) {
+    const name = myPersona()?.name || myDisplayName();
+    wrap.innerHTML = `<span class="persona-avatar persona-avatar-fallback">${esc(initials(name))}</span>`;
+    removeBtn?.classList.add('hidden');
+  } else {
+    wrap.innerHTML = personaAvatarHTML();
+    removeBtn?.classList.toggle('hidden', !savedUrl);
+  }
+}
+
 function openPersonaModal() {
+  clearPersonaImagePick();
+  personaAvatarRemoved = false;
+  renderPersonaAvatarPreview();
+  updateImageFieldStates();
   const src = personaRaw();
   const p = myPersona();
   $('#peName').value = src?.persona_name || '';
@@ -1515,6 +1769,25 @@ async function onSavePersona() {
     persona_traits: selectedPersonaTags().join(', ')
   };
   if (loggedIn() && sb) {
+    // Foto: si eligió una nueva se sube a su ruta fija con upsert y se
+    // guarda su URL pública con un ?v=<instante> (la ruta nunca cambia,
+    // así que sin eso el navegador podría seguir mostrando la foto vieja
+    // desde su caché). Si marcó quitarla, la URL queda en null y el
+    // archivo se borra del bucket como limpieza (si eso falla, no pasa
+    // nada grave: la app ya no lo enlaza desde ningún sitio).
+    if (personaImagePick) {
+      try {
+        const blob = personaImagePick.blob || await personaImagePick.ready;
+        const url = await uploadImageBlob(blob, personaImagePath(state.session.user.id), { upsert: true });
+        data.persona_avatar_url = url + '?v=' + Date.now();
+      } catch (e2) {
+        err.textContent = 'No se pudo subir la foto: ' + e2.message;
+        err.classList.remove('hidden');
+        return;
+      }
+    } else if (personaAvatarRemoved) {
+      data.persona_avatar_url = null;
+    }
     const { error } = await sb.from('profiles').update(data).eq('id', state.session.user.id);
     if (error) {
       err.textContent = 'No se pudo guardar: ' + error.message;
@@ -1522,6 +1795,11 @@ async function onSavePersona() {
       return;
     }
     state.profile = { ...state.profile, ...data };
+    if (personaAvatarRemoved) {
+      try { await sb.storage.from(IMAGE_BUCKET).remove([personaImagePath(state.session.user.id)]); } catch { /* limpieza opcional */ }
+    }
+    clearPersonaImagePick();
+    personaAvatarRemoved = false;
   } else {
     LS.set('guest_persona', data);
   }
