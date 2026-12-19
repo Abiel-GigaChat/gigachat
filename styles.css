@@ -225,6 +225,14 @@ span.persona-avatar{
 .fmt-speech{font-weight:700;}
 .fmt-action{font-weight:700;}
 .msg.user .fmt-thought{color:rgba(255,255,255,.85);}
+.msg.ooc{
+  background:var(--card2); color:var(--muted);
+  border:1px dashed var(--border); font-size:.9rem;
+}
+.ooc-tag{
+  font-size:.68rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
+  color:var(--accent2); margin-bottom:.3rem;
+}
 .msg .version-nav{
   display:flex; align-items:center; gap:.5rem; margin-top:.45rem;
   font-size:.78rem; color:var(--muted);
