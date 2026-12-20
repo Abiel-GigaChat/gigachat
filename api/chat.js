@@ -47,7 +47,7 @@ const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
 const MAX_HISTORY_MESSAGES = 40; // mensajes de historial que se reenvían tras el sistema
 const MAX_CONTENT_CHARS = 4000; // por mensaje
-const MAX_SYSTEM_CHARS = 6000;
+const MAX_SYSTEM_CHARS = 9000; // el prompt trae narración, humanidad, vínculo, persona, secundarios y memoria
 // GPT-OSS razona antes de responder y ese razonamiento cuenta dentro del
 // límite de tokens: con un límite bajo puede gastarlo todo pensando y
 // devolver el contenido vacío. El límite es un techo, no una meta: la
@@ -105,7 +105,9 @@ export default async function handler(req, res) {
   if (fullMessages.length > MAX_HISTORY_MESSAGES + 1) {
     fullMessages = [fullMessages[0], ...fullMessages.slice(-MAX_HISTORY_MESSAGES)];
   }
-  const temperature = mode === 'routes' ? 0.9 : 0.85;
+  // Temperatura alta en todos los eslabones y modos: respuestas menos
+  // planas y más variadas, con un punto más de espontaneidad humana.
+  const temperature = 0.95;
   const maxTokens = mode === 'routes' ? MAX_TOKENS_ROUTES : MAX_TOKENS_REPLY;
 
   // Payload para los eslabones de Groq. Solo GPT-OSS acepta los
@@ -114,18 +116,28 @@ export default async function handler(req, res) {
   // payload estándar de Groq. Razonamiento bajo = respuestas más
   // rápidas y menos tokens gastados pensando; el razonamiento nunca
   // se devuelve al navegador.
+  // Las penalizaciones anti-repetición van SOLO aquí: la referencia
+  // oficial de la API de Groq las documenta como parámetros válidos
+  // de su endpoint compatible con OpenAI. En el payload estándar no
+  // van: la documentación oficial de compatibilidad con OpenAI de
+  // Cloudflare Workers AI no las lista para su /v1/chat/completions
+  // (solo aparecen en el esquema de su API nativa /ai/run, que es
+  // otro endpoint), y de los eslabones genéricos no consta nada.
   const groqPayload = (m) => ({
     model: m,
     messages: fullMessages,
     temperature,
     max_tokens: maxTokens,
+    frequency_penalty: 0.25,
+    presence_penalty: 0.2,
     ...(m.includes('gpt-oss')
       ? { reasoning_effort: 'low', include_reasoning: false }
       : {})
   });
 
   // Payload estándar compatible con OpenAI, para el respaldo y los
-  // eslabones genéricos. Si el modelo es gpt-oss se pide razonamiento
+  // eslabones genéricos (sin penalizaciones: ver la nota en
+  // groqPayload). Si el modelo es gpt-oss se pide razonamiento
   // bajo: en algunos proveedores el nivel por defecto es medio y ese
   // razonamiento también cuenta dentro de max_tokens, así que sin
   // esto podría gastar el presupuesto pensando y devolver la
