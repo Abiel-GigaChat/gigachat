@@ -2589,6 +2589,15 @@ function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') 
 // responde se descarta y se regenera con la corrección que lo
 // nombra. Mismo bloque, misma única regeneración, mismo orden
 // hechos → tono.
+// v3 (tanda SERVICIAL): ALMA y la VOICE_TAIL ya prohibían las
+// fórmulas serviciales, pero ningún detector las cubría — la
+// prueba en vivo de la cola de voz produjo un «¡Claro!» limpio y la
+// captura real posterior trajo «¡Claro que sí! Aquí tienes el
+// gesso…», la frase exacta prohibida en la cola —. El guardián
+// suma el vicio 'servicial' (servicialFailure): la entrega desnuda
+// en apertura o la muletilla de aceptación seguida de cumplimiento.
+// Mismo bloque, misma única regeneración, misma corrección por
+// cola que ahora también nombra este vicio.
 
 // Fórmulas de validación de asistente PROSCRITAS como apertura. La
 // lista nace de la fórmula real cazada en vivo («Me encanta esa
@@ -2817,6 +2826,113 @@ function menuClosingFailure(text) {
   return false;
 }
 
+// ---------- Fórmulas serviciales: el asistente que acepta el encargo ----------
+// El hueco que ni ALMA ni la VOICE_TAIL cubrían con detector: ambas
+// PROHÍBEN el tono servicial («aquí tienes», «justamente para
+// que…»), pero ningún vicio lo cazaba si el modelo desobedecía.
+// Evidencia doble: la prueba en vivo de la tanda de la cola de voz
+// produjo un «¡Claro!» limpio de otros vicios, y la captura real de
+// Abimael tras desplegar esa misma cola trajo la frase exacta
+// prohibida en ella: «¡Claro que sí! Aquí tienes el gesso, listo
+// para que los lienzos se pongan a prueba…». Si el modelo
+// desobedece, tiene que haber un guardián que lo cace: este.
+// Qué es el vicio: el personaje deja de vivir la escena y pasa a
+// ATENDER un encargo como un asistente — acepta con la muletilla
+// («¡Claro que sí!», «¡Claro!», «¡Por supuesto!», «con gusto») y
+// acto seguido ejecuta o entrega lo pedido («aquí tienes», «te lo
+// traigo», «enseguida lo preparo», «traje el gesso»…).
+// CRITERIO DE DISPARO (explícito y conservador; ante la duda, NO
+// dispara — este detector prefiere perder algún caso a regenerar
+// respuestas legítimas). Dispara si se cumple UNA de estas dos:
+//  1. LA ENTREGA DESNUDA en la zona de apertura (los primeros 280
+//     caracteres tras las acotaciones iniciales): «aquí tienes» o
+//     «aquí tiene + artículo» dirigidos al lector. La frase está
+//     proscrita por la propia VOICE_TAIL como ejemplo de tono
+//     servicial y, en posición de apertura, ES el acto de cumplir
+//     el pedido: no hace falta muletilla previa. Guardas: «aquí
+//     tienes que…» (obligación en personaje: «aquí tienes que
+//     firmar») no es entrega y no dispara; «aquí tiene» exige
+//     artículo detrás para no cazar el giro narrativo «aquí tiene
+//     lugar / su origen…». Una entrega tardía, con la escena ya
+//     viva, queda fuera a propósito.
+//  2. ACEPTACIÓN + CUMPLIMIENTO: una muletilla de aceptación abre
+//     la respuesta o su primer bloque hablado (los mismos comienzos
+//     candidatos de brochureOpeningStarts: el texto, el primer
+//     diálogo, la primera exclamación, el primer tramo entre
+//     asteriscos) Y va seguida de un marcador de cumplimiento
+//     (entregar, traer, preparar, empezar la tarea…) en lo que
+//     sigue de ese segmento o en los ~220 caracteres posteriores.
+//     La muletilla SOLA no basta: hace falta que acepte un encargo
+//     y lo ejecute, que es lo que la define como servicial.
+// Lo que NO dispara, por construcción:
+//  - El «claro» con contenido: «claro que te quiero» (no es el
+//    token «claro que sí»), «claro, el gesso se aplica así» en
+//    personaje explicando la escena (el «claro» desnudo exige la
+//    exclamación «¡claro!»; con coma y explicación detrás es un
+//    marcador de discurso, no una aceptación).
+//  - La aceptación que continúa como cláusula con contenido:
+//    «¡Claro que sí quiero quedarme!», «¡Por supuesto que me
+//    quedo!» — tras el «sí»/«supuesto» viene un verbo con carga,
+//    no puntuación de cierre ni una entrega: es el personaje
+//    afirmando algo suyo, no un asistente aceptando un pedido.
+//    Por eso «claro que sí» y «por supuesto» solo casan como
+//    aceptación si la frase se CIERRA ahí (puntuación o fin del
+//    segmento) o si lo que sigue es la entrega misma.
+//  - «Con gusto» dentro de una frase con contenido («te acompaño
+//    con gusto», «con gusto te acompaño al fin del mundo»): solo
+//    dispara como aceptación desnuda en apertura seguida de
+//    cumplimiento.
+const SERVICIAL_DELIVERY_RE = /\baqui tienes\b(?!\s+que\b)|\baqui tiene\s+(el|la|los|las|un|una|esto|eso|tu)\b/;
+const SERVICIAL_FULFILLMENT_RES = [
+  /\baqui tienes\b(?!\s+que\b)/,
+  /\baqui tiene\s+(el|la|los|las|un|una|esto|eso|tu)\b/,
+  /\bte (lo|la|los|las) (traigo|llevo|doy|paso|entrego|acerco)\b/,
+  /\b(enseguida|ahora mismo|de inmediato|en seguida)\b[^.!?\n]{0,50}\b(traigo|trae|llevo|preparo|prepara|hago|hace|busco|busca|doy|paso|pasa|voy|vengo|viene)\b/,
+  /\b(voy a|me pongo a|empiezo a|comienzo a|paso a) (traer|llevar|preparar|hacer|buscar|aplicar|poner|armar|montar|servir|cocinar|colocar|instalar|limpiar|comprar)\b/,
+  /\btraje (el|la|los|las|un|una|esto|eso)\b/
+];
+
+// ¿Este comienzo candidato abre con una MULETILLA DE ACEPTACIÓN
+// desnuda? Devuelve { formula, rest } —con lo que sigue a la
+// muletilla dentro del mismo segmento— o null. Sobre texto plegado
+// y con los signos de apertura ya retirados. Las formas con
+// contenido («claro que sí quiero…», «por supuesto que me quedo»)
+// NO casan: tras la fórmula exigen puntuación de cierre o el fin
+// del segmento, nunca un verbo que continúe la frase.
+function servicialAcceptance(s) {
+  const t = String(s || '').replace(/^[¡¿\s"“”«*]+/, '');
+  let m = t.match(/^(claro que si|por supuesto que si)(?=\s*[!.,…]|\s*$)/);
+  if (m) return { formula: m[1], rest: t.slice(m[0].length) };
+  m = t.match(/^claro\s*!/) || t.match(/^claro$/);
+  if (m) return { formula: 'claro', rest: t.slice(m[0].length) };
+  m = t.match(/^por supuesto(?=\s*[!.,…]|\s*$)/);
+  if (m) return { formula: 'por supuesto', rest: t.slice(m[0].length) };
+  m = t.match(/^con gusto(?=\s*[!.,…]|\s*$)/);
+  if (m) return { formula: 'con gusto', rest: t.slice(m[0].length) };
+  return null;
+}
+
+function servicialFailure(text) {
+  if (!text || !String(text).trim()) return false;
+  let body = String(text).trim();
+  while (/^\[[^\]\n]{0,120}\]/.test(body)) body = body.replace(/^\[[^\]\n]{0,120}\]\s*/, '').trimStart();
+  const f = foldForMatch(body);
+  // (1) La entrega desnuda en la zona de apertura.
+  if (SERVICIAL_DELIVERY_RE.test(f.slice(0, 280))) return true;
+  // (2) Muletilla de aceptación en un comienzo candidato, seguida
+  // de cumplimiento: se busca en lo que queda del segmento y en la
+  // ventana de texto que lo sigue en la respuesta.
+  for (const s of brochureOpeningStarts(f)) {
+    if (!s) continue;
+    const acc = servicialAcceptance(s);
+    if (!acc) continue;
+    const pos = f.indexOf(s);
+    const after = acc.rest + ' ' + (pos >= 0 ? f.slice(pos + s.length, pos + s.length + 220) : '');
+    if (SERVICIAL_FULFILLMENT_RES.some(re => re.test(after))) return true;
+  }
+  return false;
+}
+
 // Fórmulas de validación SIN anclar (detector v2): las mismas del
 // folleto, pero buscadas en cualquier punto de la primera mitad de
 // la respuesta, e incluyendo el «me encanta» A SECAS. Nacieron de la
@@ -2854,7 +2970,8 @@ function brochureFormulaInFirstHalf(text) {
 
 // Revisa la respuesta buscando los vicios MEDIBLES del folleto.
 // Devuelve la lista de incumplimientos ('apertura', 'eco',
-// 'sinReaccion', 'menu'); lista vacía = la respuesta pasa tal cual.
+// 'sinReaccion', 'menu', 'servicial'); lista vacía = la respuesta
+// pasa tal cual.
 // CRITERIO DE DISPARO (explícito y conservador):
 //  - 'apertura' dispara SOLA: abrir con la fórmula de validación ya
 //    es el folleto, aunque luego la respuesta mejore.
@@ -2882,6 +2999,16 @@ function brochureFormulaInFirstHalf(text) {
 //    hacer/dejar/seguir). Es el cierre de asistente que le pasa al
 //    lector la organización de la escena; una pregunta emocional
 //    con «o» no lo es y no dispara.
+//  - 'servicial' dispara SOLO: la fórmula de asistente que acepta
+//    un encargo (servicialFailure: la entrega desnuda «aquí
+//    tienes» en la zona de apertura, o una muletilla de aceptación
+//    —«¡claro que sí!», «¡claro!», «¡por supuesto!», «con gusto»—
+//    abriendo la respuesta o su primer bloque hablado Y seguida de
+//    ejecutar o entregar lo pedido). El «claro» o el «por
+//    supuesto» con contenido en personaje («claro que te quiero»,
+//    «¡por supuesto que me quedo!») no disparan: la muletilla se
+//    reconoce porque la frase se cierra en la aceptación y lo que
+//    sigue es el cumplimiento, no una afirmación con carga.
 function brochureFailures(text, userText) {
   const failures = [];
   if (!text || !String(text).trim()) return failures;
@@ -2899,6 +3026,7 @@ function brochureFailures(text, userText) {
   }
   if (!hasLiveReaction(text) && hasLogisticClosing(text)) failures.push('sinReaccion');
   if (menuClosingFailure(text)) failures.push('menu');
+  if (servicialFailure(text)) failures.push('servicial');
   return failures;
 }
 
@@ -2914,6 +3042,7 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   }
   if (failures.includes('sinReaccion')) errs.push('no hubo ni una reacción viva en tu intento (ni risa, ni exclamación sentida, ni interjección, ni una frase que se corte) y cerraste con una pregunta de planificación o logística, como una secretaria: eso es exactamente lo que suena a máquina');
   if (failures.includes('menu')) errs.push('cerraste ofreciendo un menú de opciones logísticas («¿quieres que lo apliquemos juntos o prefieres que lo haga yo?»), como un asistente que espera que el lector organice la escena: eso suena a máquina; cierra con una reacción, una línea con carga o una propuesta en personaje, decidida por quien habla, no con un catálogo A o B');
+  if (failures.includes('servicial')) errs.push('abriste con una fórmula de asistente servicial («¡Claro que sí!», «¡Por supuesto!», «con gusto», «Aquí tienes…»): es el lenguaje de un asistente que acepta un encargo y lo entrega como un servicio, no el de un personaje que vive la escena; entra directo en personaje, con una reacción —lo que siente, lo que le provoca el lector, lo que hace por impulso propio— en vez de aceptar y cumplir como un recadero');
   if (failures.includes('sinDialogo')) errs.push('tu intento NARRA a quien responde pero no dice ni una palabra: ni una sola línea suya entre comillas en toda la respuesta; se le describe desde fuera (sonríe, se inclina, sirve, levanta…) en vez de oírsele hablar, y la escena queda muda');
   const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
   const header = soloSinDialogo
