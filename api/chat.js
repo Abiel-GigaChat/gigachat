@@ -48,6 +48,7 @@ const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 const MAX_HISTORY_MESSAGES = 40; // mensajes de historial que se reenvían tras el sistema
 const MAX_CONTENT_CHARS = 4000; // por mensaje
 const MAX_SYSTEM_CHARS = 20000; // el prompt trae dirección/reparto, narración, humanidad, vínculo, persona del usuario, secundarios y memoria; medido en el peor caso realista (todo lleno + instrucción de turno) ≈14 350 caracteres: con 9 000 el corte amputaba la memoria, el vínculo, el MARCO +18 y la instrucción de turno, que van al final
+const MAX_TAIL_CHARS = 4000; // instrucción de cola (tailInstruction): dirección de turno que el cliente manda como campo aparte para que el servidor la añada como ÚLTIMO mensaje (rol system), tras el historial, en la posición de máxima recencia
 // GPT-OSS razona antes de responder y ese razonamiento cuenta dentro del
 // límite de tokens: con un límite bajo puede gastarlo todo pensando y
 // devolver el contenido vacío. El límite es un techo, no una meta: la
@@ -98,6 +99,13 @@ export default async function handler(req, res) {
   const system = typeof body.system === 'string' ? body.system.slice(0, MAX_SYSTEM_CHARS) : '';
   const rawMessages = Array.isArray(body.messages) ? body.messages : [];
   const mode = body.mode === 'routes' ? 'routes' : 'reply';
+  // Instrucción de cola: el cliente la manda como campo aparte y el
+  // servidor la añade como último mensaje (ver fullMessages). Viaja
+  // fuera de `messages` porque ese array se filtra a roles
+  // user/assistant: un mensaje system intercalado por el cliente se
+  // perdería en el filtro.
+  const tailInstruction = typeof body.tailInstruction === 'string'
+    ? body.tailInstruction.slice(0, MAX_TAIL_CHARS) : '';
 
   const messages = rawMessages
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim())
@@ -120,7 +128,13 @@ export default async function handler(req, res) {
     : system;
   let fullMessages = [
     ...(systemContent ? [{ role: 'system', content: systemContent }] : []),
-    ...messages
+    ...messages,
+    // La instrucción de cola va la ÚLTIMA, tras el historial: es la
+    // posición de máxima recencia, la instrucción más cercana a la
+    // generación. El recorte de seguridad de abajo conserva el
+    // primer mensaje y los últimos MAX_HISTORY_MESSAGES, y como la
+    // cola siempre es la última, nunca se pierde en el recorte.
+    ...(tailInstruction ? [{ role: 'system', content: tailInstruction }] : [])
   ];
   // Red de seguridad: si el conjunto recibido es muy largo, se reenvía
   // el primer mensaje (el sistema que arma el cliente) + los últimos 40.
