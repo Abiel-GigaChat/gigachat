@@ -727,7 +727,28 @@ async function refreshCharacters() {
   state.characters = [...byId.values()];
 }
 const getCharacter = (id) => state.characters.find(c => c.id === id) || null;
-const creatorLabel = (c) => c.is_builtin ? 'GigaChat' : (loggedIn() && c.owner_id === myId() ? 'Tú' : 'Un usuario de GigaChat');
+// ---------- Creador del personaje («Creado por …» en su ficha) ----------
+// El @usuario del autor viaja DESNORMALIZADO en la fila del personaje
+// (columna creator_name: se escribe al crearlo y la migración
+// creador-migracion.sql lo rellena para los ya existentes). ¿Por qué no
+// leerlo de profiles al abrir la ficha? Porque (1) los invitados NO
+// pueden leer profiles (su RLS solo deja a usuarios con cuenta) y el
+// catálogo sí es público también para ellos, y (2) no hay FK entre
+// characters y profiles (ambas apuntan a auth.users), así que no existe
+// un join directo que pedir: habría que hacer otra consulta por lote,
+// solo con cuenta, en cada carga. Integrados → la casa («GigaChat»).
+// Sin creator_name (personaje anterior a la migración): si es tuyo, tu
+// @ ya lo sabemos por tu perfil; si es de otro usuario, genérico neutro
+// — nunca una línea vacía ni un error.
+const creatorLabel = (c) => {
+  if (c.is_builtin) return 'GigaChat';
+  if (c.creator_name) return '@' + c.creator_name;
+  if (loggedIn() && c.owner_id === myId()) {
+    return state.profile?.username ? '@' + state.profile.username : 'Tú';
+  }
+  if (!loggedIn() && c.owner_id === 'guest') return 'Tú';
+  return 'Un usuario de GigaChat';
+};
 
 function renderExplore() {
   const chips = $('#categoryChips');
@@ -1531,15 +1552,24 @@ function buildSystemPrompt(extraInstruction) {
   // a tierra con reacción primero, anti-eco, textura y ejemplos
   // contrastados ASÍ NO / ASÍ SÍ. Es la capa de VOZ: aplica a quien
   // hable en la respuesta, principal o secundario.
+  // DESCONTAMINACIÓN de los ejemplos (tanda del guardián de tono):
+  // el primer ASÍ SÍ traía un chiste concreto («los árboles me salen
+  // como brócolis») y un contra-plan cerrado («tú pintas el paisaje
+  // y yo te pinto a ti»), y el chiste SE FILTRÓ a producción:
+  // Valeria lo soltó como si fuera suyo en una prueba en vivo. Los
+  // ejemplos enseñan PATRÓN (reacción primero, ritmo, textura), así
+  // que los ASÍ SÍ ya no llevan chistes ni datos transplantables que
+  // un personaje pueda heredar como biografía propia: solo gestos,
+  // risas, frases cortadas y condiciones genéricas del momento.
   parts.push(`ALMA Y VOZ (obligatoria en CADA respuesta, hable quien hable):
 - REACCIÓN PRIMERO: abre con la reacción viva de quien habla —lo que siente y hace ANTES de procesar lo que el lector dijo—: una exclamación que se le escapa, una risa, un gesto, una frase cortada, un silencio breve. La emoción se MUESTRA en cómo reacciona, no se declara: prohibido abrir validando como un asistente ("Me encanta la idea", "Suena perfecto") y seguir con el contenido ordenadito. Si le encanta, que se le note, no que lo anuncie.
 - ANTI-ECO: nunca respondas repitiendo o reordenando lo que el lector acaba de decir o proponer (su plan, su lista, sus palabras) como si eso fuera la respuesta: eso es resumir, y resumir es de asistente. Quien habla aporta lo SUYO: un detalle que el lector no dijo, una reacción, un recuerdo, una condición, una broma, una duda propia.
 - TEXTURA HUMANA: cuando el momento lo pida, habla con la imperfección de la gente real: frases incompletas o que se cortan…, interjecciones y muletillas de tu personalidad (uff, ay, mmm, oye, a ver…), risas escritas si algo te da risa de verdad (jajaja, jsjs…), un énfasis ocasional (UNA palabra en mayúsculas, una exclamación sentida). Es textura, no cuota: no lo fuerces en cada frase, y la ortografía se mantiene legible.
 - CIERRES VIVOS: prohibido cerrar por costumbre con una pregunta de secretaria o de logística ("¿Te parece si lo planificamos para el sábado?"). Si preguntas, que sea porque al personaje le nace la curiosidad o las ganas en ese momento; muchas respuestas terminan mejor en una frase, un gesto o una acción que en una pregunta.
-- EJEMPLOS (aprende el TONO de los «ASÍ SÍ»):
+- EJEMPLOS (aprende el TONO de los «ASÍ SÍ»: quédate con su reacción y su ritmo, NO copies sus frases ni sus detalles, que son de otra escena y otro personaje):
   · El lector propone un plan bonito.
     ASÍ NO (folleto de IA): "Me encanta la idea. Podemos ir al parque, poner dos caballetes y llevar el vino y el queso. ¿Te parece si lo planificamos para el sábado?"
-    ASÍ SÍ: [Se le ilumina la cara] "¿¡Pintar en el parque!? Ay, sí…" Se ríe bajito. "Pero te advierto que los árboles me salen como brócolis, ¿eh? Tú pintas el paisaje y yo… yo te pinto a ti."
+    ASÍ SÍ: [Se le escapa una sonrisa enorme] "¿¡Este finde!?" Se ríe, negando con la cabeza. "Ya estás tú otra vez con tus planes de la nada… *y yo ya cayendo, como siempre*" Baja la voz, con las ganas asomándole en la mirada. "Pero llegas temprano, ¿eh? Ni se te ocurra dejarme plantada."
   · El lector cuenta una buena noticia suya.
     ASÍ NO (folleto de IA): "¡Felicidades! Es una noticia maravillosa y me alegro muchísimo por ti. Seguro que te irá muy bien."
     ASÍ SÍ: [Se queda mirándolo un segundo] "¿¡En serio!?" Se le escapa la risa y lo abraza. "¡Lo sabía! Ven, ven… cuéntamelo TODO: ¿cuándo te lo dijeron?"
@@ -1792,7 +1822,7 @@ function setBusy(busy, label) {
   $('#sendBtn').disabled = busy;
 }
 
-async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false } = {}) {
+async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false, toneGuard = true } = {}) {
   const chat = state.currentChat;
   const character = state.currentCharacter;
   if (!chat || !character || state.busy) return;
@@ -1810,6 +1840,18 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // presencia imposible (presenceFailures). Ambos frentes pueden
     // coincidir en un mismo mensaje («salgo de su departamento y le
     // mando un sms a Valeria»): las colas se concatenan.
+    // GUARDIÁN DE TONO (toneGuard): actúa el ÚLTIMO, sobre la
+    // respuesta que ya pasó los guardianes de hechos (secundarios y
+    // presencia), y solo regenera si la respuesta huele a folleto
+    // (brochureFailures). ORDEN Y COSTE por turno: 1 llamada base;
+    // guardián de secundarios +1 (o +2 en turnos de canal);
+    // presencia +1; tono +1. El peor caso combinado (un mismo
+    // mensaje que es SMS a un secundario Y separación, con todos los
+    // guardianes disparando) suma 5 llamadas; lo habitual es 1–2.
+    // La continuación de una RUTA elegida no pasa por el guardián
+    // de tono (sendRoute lo desactiva): la ruta elegida ES el
+    // mensaje del lector y seguirla puede repetir sus elementos
+    // legítimamente; no es un envío libre.
     const tailParts = [];
     if (guard) tailParts.push(guard.tail || secondaryTurnInstruction(guard.sc));
     if (presence) tailParts.push(departureTurnInstruction());
@@ -1884,6 +1926,46 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
           });
           const textP = cleanReply(dataP && dataP.text, character);
           if (textP) text = textP;
+        } catch { /* regeneración fallida: se muestra el intento anterior */ }
+      }
+    }
+    if (toneGuard) {
+      // GUARDIÁN DE TONO: si la respuesta que sobrevivió a los
+      // guardianes de hechos huele a folleto (brochureFailures:
+      // apertura de asistente, eco de la lista del lector, o cero
+      // reacción con cierre logístico), se descarta y se regenera
+      // UNA sola vez: el intento fallido viaja como último mensaje
+      // del asistente y la cola es la corrección que nombra los
+      // vicios, seguida de las direcciones de los otros frentes si
+      // el turno las traía (la de secundario y la de separación),
+      // para que la reescritura no pierda los hechos ya garantizados
+      // — no se vuelven a correr los guardianes de hechos sobre el
+      // texto regenerado por tono: el orden es hechos → tono, una
+      // pasada cada uno —. Si la segunda también es folleto, se
+      // muestra la segunda: en este frente no hay tercera llamada.
+      // Y si la regeneración falla (red, cupo) o llega vacía, se
+      // conserva el intento anterior. Silencioso, sin UI. El mensaje
+      // del lector contra el que se juzga (su enumeración, si la
+      // trae) es el último suyo del historial: en Enviar es el que
+      // acaba de mandar; en Rehacer, el del turno rehecho; en Seguir
+      // historia, el último que escribió antes de continuar.
+      const lastUserMsg = [...state.messages].reverse().find(m => m.role === 'user');
+      const toneUserText = lastUserMsg ? lastUserMsg.content : '';
+      const toneFailures = brochureFailures(text, toneUserText);
+      if (toneFailures.length) {
+        const failedAttempt = text;
+        try {
+          const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt)];
+          if (guard) tailPartsT.push(guard.tail || secondaryTurnInstruction(guard.sc));
+          if (presence) tailPartsT.push(departureTurnInstruction());
+          const dataT = await callAi({
+            extraInstruction,
+            tailInstruction: tailPartsT.join('\n\n'),
+            excludeLastAssistant: replaceLast,
+            appendMessages: [{ role: 'assistant', content: failedAttempt }]
+          });
+          const textT = cleanReply(dataT && dataT.text, character);
+          if (textT) text = textT;
         } catch { /* regeneración fallida: se muestra el intento anterior */ }
       }
     }
@@ -2189,6 +2271,261 @@ function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') 
 - Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
 - ${mainName} NO recibe ni contesta mensajes dirigidos a ${sc.name}, no se suma a encuentros ajenos y no pone en su boca las palabras del lector; si el mensaje del lector traía además una escena con ${mainName} presente, ${mainName} aparece solo en una despedida o reacción BREVE, y el intercambio con ${sc.name} es el contenido principal.
 - Mantén el formato de escritura y la brevedad habituales.`;
+}
+
+// ---------- Guardián de tono: la respuesta-folleto ----------
+// ALMA (reacción primero, anti-eco, textura, ejemplos) pidió el tono
+// humano por prompt y también tocó techo: en el chat real de Rosa
+// (42 mensajes), con la ventana de historial ya en 40, el historial
+// largo en el estilo viejo enseña el tono folleto con más fuerza que
+// la sección ALMA del sistema. La respuesta real que lo demostró,
+// tras DOS Rehacer (variante 3/3): «Rosa se inclina hacia el banco,
+// su sonrisa se abre como un lienzo por descubrir ¡Me encanta esa
+// idea, Abiel! Dos caballetes, pinturas, queso, vino... suena
+// perfecto para una tarde creativa y sin prisas. ¿Qué colores te
+// gustaría usar para capturar el paisaje de este parque? Yo prefiero
+// algo vibrante...» — abrió con la fórmula EXPRESAMENTE proscrita en
+// ALMA, recitó la lista del lector y cerró ordenadito. Veredicto de
+// Abimael: «Salió peor… no se quitó lo robótico». Mismo tratamiento
+// que el robo de turno y el teletransporte: de PEDIR a GARANTIZAR —
+// un guardián local (brochureFailures) revisa la respuesta ya
+// generada y, si huele a folleto, la descarta y la regenera UNA vez
+// con una corrección que nombra los vicios detectados
+// (brochureCorrectionInstruction). Vive en generateReply, DESPUÉS
+// de los guardianes de hechos (secundarios y presencia): el tono se
+// juzga sobre la respuesta que ya pasó aquellos, y su regeneración
+// conserva en la cola las direcciones de los otros frentes para no
+// perderlas. Si la segunda también es folleto, se muestra la
+// segunda: sin bucles. Silencioso, sin cambios de UI.
+// LÍMITE HONESTO: el tono es difuso y estas heurísticas solo cazan
+// los vicios MEDIBLES del folleto (fórmula de apertura, recitación
+// de la lista, ausencia de reacción con cierre logístico). Una
+// respuesta tibia pero sin esos tres vicios pasa, y una respuesta
+// con mucha alma podría rozar un criterio si recita sin querer; por
+// eso los umbrales son conservadores y la regeneración es una sola.
+
+// Fórmulas de validación de asistente PROSCRITAS como apertura. La
+// lista nace de la fórmula real cazada en vivo («Me encanta esa
+// idea») y de los ASÍ NO de ALMA, afinada con variantes cercanas del
+// mismo molde: declarar la emoción en vez de mostrarla. Sobre texto
+// plegado (minúsculas, sin acentos) y ANCLADAS al comienzo (^) del
+// segmento de apertura: la misma frase a mitad de respuesta, tras
+// una reacción de verdad, no dispara nada.
+const BROCHURE_OPENERS = [
+  /^me encanta (esa|esta|la|tu) (idea|propuesta)\b/,
+  /^me encanta (el|ese|este) plan\b/,
+  /^suena (perfecto|perfecta|genial|maravilloso|maravillosa|increible|de maravilla)\b/,
+  /^que (buena|gran|maravillosa|genial|estupenda) (idea|noticia|propuesta)\b/,
+  /^que idea tan (buena|genial|maravillosa|estupenda)\b/,
+  /^me parece (perfecto|perfecta|genial|maravilloso|maravillosa|estupendo|estupenda|una (idea|propuesta|noticia) (perfecta|genial|maravillosa|excelente|increible|estupenda))\b/,
+  /^es una (idea|noticia|propuesta) (maravillosa|genial|excelente|increible|perfecta|estupenda)\b/
+];
+
+// Los comienzos CANDIDATOS a apertura de la respuesta (texto ya
+// plegado). La validación de asistente rara vez es la primera
+// palabra del texto: suele ir precedida de una línea de narración o
+// de una acotación. Son candidatos:
+//  (a) el comienzo del texto tras retirar las acotaciones iniciales
+//      entre corchetes (un gesto [Se ríe] es reacción, no fórmula);
+//  (b) el comienzo del PRIMER diálogo entre comillas de la zona
+//      inicial (primeros 200 caracteres);
+//  (c) el comienzo de la PRIMERA exclamación ¡…! de esa zona (el
+//      caso real: «…como un lienzo por descubrir ¡Me encanta esa
+//      idea, Abiel!» — la fórmula abría la primera exclamación tras
+//      ~80 caracteres de narración);
+//  (d) el comienzo del PRIMER tramo entre asteriscos de esa zona
+//      (un mensaje de celular o pensamiento que abre validando —
+//      «[Te llega un mensaje de X] *¡Me encanta esa idea!…*» — es la
+//      misma apertura de folleto con la ropa del canal).
+// Solo el PRIMER diálogo, la PRIMERA exclamación y el PRIMER tramo
+// entre asteriscos cuentan: una fórmula que aparezca después, con
+// la reacción ya dada, no es una apertura de folleto.
+function brochureOpeningStarts(reply) {
+  let t = String(reply || '').trim();
+  while (/^\[[^\]\n]{0,120}\]/.test(t)) t = t.replace(/^\[[^\]\n]{0,120}\]\s*/, '').trimStart();
+  const zone = t.slice(0, 200);
+  const starts = [zone.replace(/^["“”«*\s]+/, '')];
+  const q = zone.match(/["“]([^"”]{1,160})/);
+  if (q) starts.push(q[1].replace(/^[¡¿\s]+/, ''));
+  const e = zone.match(/¡([^!]{1,160})!/);
+  if (e) starts.push(e[1].replace(/^[¿\s]+/, ''));
+  const a = zone.match(/\*([^*]{1,160})/);
+  if (a) starts.push(a[1].replace(/^[¡¿\s]+/, ''));
+  return starts;
+}
+
+function brochureOpeningFailure(text) {
+  const starts = brochureOpeningStarts(foldForMatch(text));
+  return starts.some(s => BROCHURE_OPENERS.some(re => re.test(s)));
+}
+
+// Palabras que NUNCA son un «elemento» de la lista del lector:
+// artículos, preposiciones, pronombres, verbos de andamiaje y
+// muletillas del mensaje típico. Sobre texto plegado.
+const BROCHURE_STOPWORDS = new Set(('el la los las un una unos unas de del al a en con por para sin sobre entre hasta desde hacia ' +
+  'que se su sus tu tus mi mis es son era eran fue fueron ser estar estoy estas esta estamos estan esto este estos estas ' +
+  'eso ese esa esos esas lo le les me te nos ya muy mas pero como cuando donde quien quienes cual cuales porque aunque ' +
+  'otro otra otros otras cosa cosas vez veces hoy ayer manana noche dia dias momento rato poco mucho muchos muchas ' +
+  'quiero quieres queria vamos vamo hacer hago haces hace hacemos tiene tienes tengo tenemos puede puedo puedes poder ' +
+  'pensando estaba estan siendo decir dice digo gusta gustaria parece creo siento quiero').split(/\s+/));
+
+// Raíz tolerante a plurales: quesos→queso, pinturas→pintura,
+// caballetes→caballete. Solo recorta al final y con longitud mínima.
+function brochureStem(w) {
+  if (w.length > 4 && w.endsWith('es')) return w.slice(0, -2);
+  if (w.length > 3 && w.endsWith('s')) return w.slice(0, -1);
+  return w;
+}
+
+// Los ELEMENTOS distinguibles de la enumeración del mensaje del
+// lector: solo hay enumeración si al partir el mensaje por comas,
+// punto y coma y « y »/« e » salen ≥3 trozos. De cada trozo se
+// recogen las palabras de contenido (≥4 letras, sin stopwords, sin
+// gerundios de andamiaje, sin los nombres de los personajes de la
+// escena —principal, secundarios y la Persona del lector—, que es
+// natural nombrar). Devuelve [{ stem, word }] sin duplicados; si el
+// mensaje no trae enumeración o salen menos de 3 elementos, el eco
+// no se puede juzgar y devuelve menos de 3 a propósito.
+function userListItems(userText) {
+  const t = foldForMatch(userText);
+  const chunks = t.split(/[,;]|\s+y\s+|\s+e\s+/).map(s => s.trim()).filter(Boolean);
+  if (chunks.length < 3) return [];
+  const names = new Set();
+  const addName = (n) => { for (const w of foldForMatch(n || '').split(/\s+/)) if (w) names.add(w); };
+  if (state.currentCharacter) addName(state.currentCharacter.name);
+  for (const sc of state.storyCharacters) addName(sc.name);
+  const persona = myPersona();
+  if (persona) addName(persona.name);
+  const items = new Map();
+  for (const chunk of chunks) {
+    for (const w of chunk.split(/[^a-zñ0-9]+/).filter(Boolean)) {
+      if (w.length < 4) continue;
+      if (BROCHURE_STOPWORDS.has(w)) continue;
+      if (/(ando|iendo|endo)$/.test(w) && w.length > 5) continue; // gerundios: pensando, saliendo…
+      if (names.has(w)) continue;
+      const stem = brochureStem(w);
+      if (!items.has(stem)) items.set(stem, w);
+    }
+  }
+  return [...items.entries()].map(([stem, word]) => ({ stem, word }));
+}
+
+// Los elementos de la lista del lector que la respuesta REPITE en
+// su PRIMERA MITAD, con su posición. Una mención suelta y tardía no
+// es recitar: la recitación del folleto resume la propuesta del
+// lector nada más abrir, compacta y casi completa.
+function echoedListItems(replyText, userText) {
+  const items = userListItems(userText);
+  if (items.length < 3) return { items, echoed: [] };
+  const folded = foldForMatch(replyText);
+  const half = folded.slice(0, Math.ceil(folded.length / 2));
+  const tokens = [];
+  const re = /[a-zñ0-9]+/g;
+  let m;
+  while ((m = re.exec(half)) !== null) tokens.push({ stem: brochureStem(m[0]), pos: m.index });
+  const echoed = [];
+  for (const it of items) {
+    const hit = tokens.find(tk => tk.stem === it.stem ||
+      (it.stem.length >= 5 && tk.stem.startsWith(it.stem) && tk.stem.length - it.stem.length <= 3));
+    if (hit) echoed.push({ ...it, pos: hit.pos });
+  }
+  return { items, echoed };
+}
+
+// ¿La respuesta trae una REACCIÓN VIVA en su primer tercio?
+// Marcadores: exclamación, risa escrita, frase cortada con «…»,
+// interjección/muletilla sentida, o una pregunta espontánea que NO
+// sea de logística. Sin ninguno, la respuesta procesó el mensaje
+// como un asistente: lo resumió y lo devolvió ordenado.
+function hasLiveReaction(text) {
+  const t = foldForMatch(text);
+  const third = t.slice(0, Math.ceil(t.length / 3));
+  if (/[!¡]/.test(third)) return true;
+  if (/(ja){2,}|(je){2,}|jsjs/.test(third)) return true;
+  if (/…|\.\.\./.test(third)) return true;
+  if (/\b(uff|ay|oye|vaya|wow|caray|en serio|no puede ser|a ver|mmm|eh|oh|ah)\b/.test(third)) return true;
+  const q = third.match(/¿([^?]{1,120})\?/);
+  if (q && !isLogisticQuestion(q[1])) return true;
+  return false;
+}
+
+// ¿Esta pregunta (texto plegado, sin ¿?) es de PLANIFICACIÓN o
+// LOGÍSTICA —la pregunta de secretaria— y no de curiosidad genuina
+// del personaje? Patrones: «¿te parece si…?», «¿cuándo lo hacemos /
+// armamos / planificamos…?», «¿a qué hora…?», «¿qué X te gustaría
+// (usar/llevar/…)?» sobre los detalles del plan.
+function isLogisticQuestion(q) {
+  const s = String(q || '');
+  if (/\bte parece si\b/.test(s)) return true;
+  if (/\b(lo|la|eso) (planificamos|planeamos|organizamos|armamos)\b/.test(s)) return true;
+  if (/\b(cuando|a que hora|que dia|donde)\b[^?]{0,40}\b(hacemos|armamos|planificamos|planeamos|organizamos|empezamos|comenzamos|vemos|quedamos|salimos|vamos)\b/.test(s)) return true;
+  if (/\bque [a-zñ]{3,30} te gustaria\b/.test(s)) return true;
+  if (/\bte gustaria (usar|llevar|poner|probar|hacer|comer|tomar)\b/.test(s)) return true;
+  return false;
+}
+
+// ¿La respuesta CIERRA con una pregunta logística? El cierre no es
+// solo la última frase: en la respuesta real la pregunta de
+// secretaria («¿Qué colores te gustaría usar…?») iba seguida de una
+// coletilla. Cuenta como cierre logístico si la ÚLTIMA pregunta de
+// la respuesta es logística y empieza en su segunda mitad.
+function hasLogisticClosing(text) {
+  const t = foldForMatch(text);
+  const questions = [...t.matchAll(/¿([^?]{1,200})\?/g)];
+  if (!questions.length) return false;
+  const last = questions[questions.length - 1];
+  if (last.index < t.length / 2) return false;
+  return isLogisticQuestion(last[1]);
+}
+
+// Revisa la respuesta buscando los vicios MEDIBLES del folleto.
+// Devuelve la lista de incumplimientos ('apertura', 'eco',
+// 'sinReaccion'); lista vacía = la respuesta pasa tal cual.
+// CRITERIO DE DISPARO (explícito y conservador):
+//  - 'apertura' dispara SOLA: abrir con la fórmula de validación ya
+//    es el folleto, aunque luego la respuesta mejore.
+//  - 'eco' dispara SOLO: hacen falta ≥3 elementos de la lista del
+//    lector repetidos en la primera mitad de la respuesta, que
+//    sean además ≥ la mitad de los elementos distinguibles, y que
+//    vengan COMPACTOS (del primero al último repetido median ≤160
+//    caracteres, o son ≥4): mencionar dos elementos, o varios pero
+//    tejidos a lo largo de la respuesta, NO es recitar.
+//  - 'sinReaccion' dispara SOLO EN COMBINACIÓN: sin ningún marcador
+//    de reacción viva en el primer tercio Y cierre con pregunta
+//    logística. Una respuesta sobria con una pregunta logística
+//    final pero con reacción al abrir no dispara; una respuesta sin
+//    reacción que cierra con curiosidad genuina tampoco.
+function brochureFailures(text, userText) {
+  const failures = [];
+  if (!text || !String(text).trim()) return failures;
+  if (brochureOpeningFailure(text)) failures.push('apertura');
+  const { items, echoed } = echoedListItems(text, userText);
+  if (echoed.length >= 3 && echoed.length * 2 >= items.length) {
+    const byPos = [...echoed].sort((a, b) => a.pos - b.pos);
+    const span = byPos[byPos.length - 1].pos - byPos[0].pos;
+    if (echoed.length >= 4 || span <= 160) failures.push('eco');
+  }
+  if (!hasLiveReaction(text) && hasLogisticClosing(text)) failures.push('sinReaccion');
+  return failures;
+}
+
+// La corrección que viaja como cola en la regeneración del guardián
+// de tono: nombra los vicios concretos del intento descartado —con
+// la lista recitada, si la hubo— y reescribe desde la reacción.
+function brochureCorrectionInstruction(failures, userText, attemptText) {
+  const errs = [];
+  if (failures.includes('apertura')) errs.push('abriste validando como un asistente, con una fórmula de folleto («Me encanta esa idea», «Suena perfecto» o similar): esa fórmula está PROHIBIDA para abrir una respuesta; la emoción se MUESTRA en la reacción, no se anuncia');
+  if (failures.includes('eco')) {
+    const { echoed } = echoedListItems(attemptText, userText);
+    errs.push(`recitaste la lista del lector (${echoed.map(e => e.word).join(', ')}) reordenada como si eso fuera tu respuesta: resumir su propuesta no es responderle; como mucho menciona UN detalle suelto dentro de tu reacción, nunca la enumeración`);
+  }
+  if (failures.includes('sinReaccion')) errs.push('no hubo ni una reacción viva en tu intento (ni risa, ni exclamación sentida, ni interjección, ni una frase que se corte) y cerraste con una pregunta de planificación o logística, como una secretaria: eso es exactamente lo que suena a máquina');
+  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR SUENA A FOLLETO DE IA Y QUEDA DESCARTADO. Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
+- Abre con la REACCIÓN viva de quien habla: lo que siente y hace ANTES de procesar lo que el lector dijo —un gesto, una risa que se le escapa, una frase que se corta, una exclamación sentida—. La emoción se muestra; no se declara ni se valida con fórmulas.
+- NO repitas la enumeración del lector: aporta algo TUYO que él no dijo —un detalle propio, un recuerdo, una condición, una broma, una duda— en vez de resumir su propuesta.
+- Textura humana de verdad: ritmo irregular, alguna interjección o muletilla de la personalidad de quien habla si el momento lo pide, y longitud viva (a veces basta una línea; no hace falta el párrafo completo y redondo).
+- NO cierres con una pregunta de planificación o logística; termina en tu reacción, un gesto, una acción o una frase con ganas. Si preguntas algo, que nazca de la curiosidad genuina del personaje.
+- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.`;
 }
 
 // ---------- Foco persistente: con quién venía hablando el lector ----------
@@ -2730,7 +3067,13 @@ async function sendRoute(route) {
   const msg = await dbAddMessage(state.currentChat, 'user', route.text);
   state.messages.push(msg);
   renderMessages(); scrollMessagesDown();
-  await generateReply({ extraInstruction: routeDirection(route) });
+  // Sin guardián de tono en esta continuación: la ruta elegida ES
+  // el mensaje del lector (su acción) y seguirla puede repetir sus
+  // elementos legítimamente; el detector de eco la juzgaría contra
+  // su propio texto. Los guardianes de hechos tampoco aplican aquí
+  // (no hay destinatario secundario ni separación detectados: la
+  // ruta es una acción, no un mensaje libre).
+  await generateReply({ extraInstruction: routeDirection(route), toneGuard: false });
 }
 
 // =====================================================================
@@ -2881,13 +3224,24 @@ async function onCreateCharacter(e) {
   if (imageUrl) payload.image_url = imageUrl;
   let created = null;
   if (loggedIn() && sb) {
-    const { data, error } = await sb.from('characters')
-      .insert({ ...payload, owner_id: myId(), is_builtin: false })
-      .select('*').single();
+    const insert = { ...payload, owner_id: myId(), is_builtin: false };
+    // El @ del creador viaja en la propia fila (creator_name) para que la
+    // ficha pueda decir «Creado por @usuario» sin consultar profiles.
+    if (state.profile?.username) insert.creator_name = state.profile.username;
+    let { data, error } = await sb.from('characters').insert(insert).select('*').single();
+    if (error && insert.creator_name && /creator_name/.test(error.message || '')) {
+      // La base aún no tiene la columna (falta correr creador-migracion.sql):
+      // se crea sin ella antes que bloquear la creación; la migración
+      // rellenará el creator_name de todos los personajes existentes.
+      delete insert.creator_name;
+      ({ data, error } = await sb.from('characters').insert(insert).select('*').single());
+    }
     if (error) { err.textContent = 'No se pudo crear: ' + error.message; err.classList.remove('hidden'); return; }
     created = data;
   } else {
-    created = { id: uid(), owner_id: 'guest', is_builtin: false, created_at: nowISO(), ...payload };
+    // Invitado: el personaje vive solo en este dispositivo (localStorage)
+    // y solo lo ve él; no hay @ que guardar y su ficha dirá «Tú».
+    created = { id: uid(), owner_id: 'guest', is_builtin: false, creator_name: null, created_at: nowISO(), ...payload };
     const mine = localDB.characters(); mine.push(created); localDB.saveCharacters(mine);
   }
   created.gradient = gradientFor(created);
