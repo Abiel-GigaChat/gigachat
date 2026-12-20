@@ -1851,6 +1851,29 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
   const chat = state.currentChat;
   const character = state.currentCharacter;
   if (!chat || !character || state.busy) return;
+  // Llamada de REGENERACIÓN con red de seguridad, común a los tres
+  // guardianes (secundarios, presencia y tono): ejecuta callAi con
+  // los argumentos dados y devuelve el texto ya limpio. Si la
+  // llamada falla por error (red, HTTP, cupo) o llega vacía, se
+  // reintenta UNA sola vez tras una espera corta (~1,25 s) antes de
+  // rendirse y devolver ''. Motivo, medido en vivo: con historiales
+  // largos la cadena devolvía 502 intermitentes y la corrección
+  // moría a la primera, dejando en pantalla justo el intento malo
+  // que el guardián había descartado (el lector rehecho 7 veces
+  // veía siempre la misma respuesta). Sin bucles: como máximo 2
+  // llamadas por regeneración, y el reintento solo se paga cuando
+  // la primera ya falló.
+  const regenCallAi = async (args) => {
+    for (let tryN = 0; tryN < 2; tryN++) {
+      try {
+        const d = await callAi(args);
+        const t = cleanReply(d && d.text, character);
+        if (t) return t;
+      } catch { /* error de la regeneración: cae al reintento o a rendirse */ }
+      if (tryN === 0) await new Promise(r => setTimeout(r, 1250));
+    }
+    return '';
+  };
   setBusy(true);
   try {
     // Turno dirigido a un secundario (guard): la dirección viaja DOS
@@ -1873,6 +1896,12 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // presencia +1; tono +1. El peor caso combinado (un mismo
     // mensaje que es SMS a un secundario Y separación, con todos los
     // guardianes disparando) suma 5 llamadas; lo habitual es 1–2.
+    // REINTENTO ANTE ERROR: cada regeneración pasa por regenCallAi
+    // y, si falla por error o llega vacía, se reintenta una vez
+    // tras ~1,25 s antes de conservar el intento anterior; ese
+    // reintento solo se paga cuando la regeneración ya falló (el
+    // peor caso teórico sube a 9 llamadas, pero exige que fallen
+    // casi todas seguidas).
     // La continuación de una RUTA elegida no pasa por el guardián
     // de tono (sendRoute lo desactiva): la ruta elegida ES el
     // mensaje del lector y seguirla puede repetir sus elementos
@@ -1905,25 +1934,23 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // en ese caso. Agotadas las regeneraciones se muestra el último
       // intento: nada de bucles. Todo es silencioso, sin cambios de
       // UI: el lector solo ve la respuesta final. Y si una
-      // regeneración falla (red, cupo) o llega vacía, se conserva el
-      // último texto obtenido antes que un error.
+      // regeneración falla (red, cupo) o llega vacía, regenCallAi la
+      // reintenta una vez antes de que se conserve el último texto
+      // obtenido antes que un error.
       const maxRegens = isChannelTurn(guard.userText) ? 2 : 1;
       const failedAttempts = [];
       let failures = secondaryReplyFailures(text, guard.sc, guard.userText);
       for (let regen = 1; regen <= maxRegens && failures.length; regen++) {
         failedAttempts.push(text);
-        try {
-          const dataN = await callAi({
-            extraInstruction,
-            tailInstruction: secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText),
-            excludeLastAssistant: replaceLast,
-            appendMessages: failedAttempts.map(t => ({ role: 'assistant', content: t }))
-          });
-          const textN = cleanReply(dataN && dataN.text, character);
-          if (!textN) break;
-          text = textN;
-          failures = secondaryReplyFailures(text, guard.sc, guard.userText);
-        } catch { break; /* regeneración fallida: se muestra el último intento */ }
+        const textN = await regenCallAi({
+          extraInstruction,
+          tailInstruction: secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText),
+          excludeLastAssistant: replaceLast,
+          appendMessages: failedAttempts.map(t => ({ role: 'assistant', content: t }))
+        });
+        if (!textN) break; /* regeneración fallida ni con el reintento: se muestra el último intento */
+        text = textN;
+        failures = secondaryReplyFailures(text, guard.sc, guard.userText);
       }
     }
     if (presence) {
@@ -1936,22 +1963,21 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // secundario, su dirección se mantiene tras la corrección para
       // no perderla). Si la segunda también incumple, se muestra la
       // segunda: en este frente no hay tercera llamada. Y si la
-      // regeneración falla (red, cupo) o llega vacía, se conserva el
-      // intento anterior antes que un error. Silencioso, sin UI.
+      // regeneración falla (red, cupo) o llega vacía, regenCallAi la
+      // reintenta una vez antes de conservar el intento anterior
+      // antes que un error. Silencioso, sin UI.
       if (presenceFailures(text).length) {
         const failedAttempt = text;
-        try {
-          const tailPartsP = [presenceCorrectionInstruction()];
-          if (guard) tailPartsP.push(guard.tail || secondaryTurnInstruction(guard.sc));
-          const dataP = await callAi({
-            extraInstruction,
-            tailInstruction: tailPartsP.join('\n\n'),
-            excludeLastAssistant: replaceLast,
-            appendMessages: [{ role: 'assistant', content: failedAttempt }]
-          });
-          const textP = cleanReply(dataP && dataP.text, character);
-          if (textP) text = textP;
-        } catch { /* regeneración fallida: se muestra el intento anterior */ }
+        const tailPartsP = [presenceCorrectionInstruction()];
+        if (guard) tailPartsP.push(guard.tail || secondaryTurnInstruction(guard.sc));
+        const textP = await regenCallAi({
+          extraInstruction,
+          tailInstruction: tailPartsP.join('\n\n'),
+          excludeLastAssistant: replaceLast,
+          appendMessages: [{ role: 'assistant', content: failedAttempt }]
+        });
+        if (textP) text = textP;
+        /* regeneración fallida ni con el reintento: se muestra el intento anterior */
       }
     }
     if (toneGuard) {
@@ -1973,8 +1999,9 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // texto regenerado por tono: el orden es hechos → tono, una
       // pasada cada uno —. Si la segunda también es folleto, se
       // muestra la segunda: en este frente no hay tercera llamada.
-      // Y si la regeneración falla (red, cupo) o llega vacía, se
-      // conserva el intento anterior. Silencioso, sin UI. El mensaje
+      // Y si la regeneración falla (red, cupo) o llega vacía,
+      // regenCallAi la reintenta una vez antes de conservar el
+      // intento anterior. Silencioso, sin UI. El mensaje
       // del lector contra el que se juzga (su enumeración, si la
       // trae) es el último suyo del historial: en Enviar es el que
       // acaba de mandar; en Rehacer, el del turno rehecho; en Seguir
@@ -1996,19 +2023,17 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         ...dialogueFailures(text, guard ? guard.userText : toneUserText, { addressed: !!guard })];
       if (toneFailures.length) {
         const failedAttempt = text;
-        try {
-          const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt)];
-          if (guard) tailPartsT.push(guard.tail || secondaryTurnInstruction(guard.sc));
-          if (presence) tailPartsT.push(departureTurnInstruction());
-          const dataT = await callAi({
-            extraInstruction,
-            tailInstruction: tailPartsT.join('\n\n'),
-            excludeLastAssistant: replaceLast,
-            appendMessages: [{ role: 'assistant', content: failedAttempt }]
-          });
-          const textT = cleanReply(dataT && dataT.text, character);
-          if (textT) text = textT;
-        } catch { /* regeneración fallida: se muestra el intento anterior */ }
+        const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt)];
+        if (guard) tailPartsT.push(guard.tail || secondaryTurnInstruction(guard.sc));
+        if (presence) tailPartsT.push(departureTurnInstruction());
+        const textT = await regenCallAi({
+          extraInstruction,
+          tailInstruction: tailPartsT.join('\n\n'),
+          excludeLastAssistant: replaceLast,
+          appendMessages: [{ role: 'assistant', content: failedAttempt }]
+        });
+        if (textT) text = textT;
+        /* regeneración fallida ni con el reintento: se muestra el intento anterior */
       }
     }
     if (replaceLast) {
