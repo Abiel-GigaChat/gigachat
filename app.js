@@ -470,29 +470,95 @@ async function loadMyProfile() {
   return data;
 }
 
-async function startApp() {
+// ---------- Arranque de la app: un solo vuelo + revelado rápido ----------
+// En la carga con sesión, startApp puede ser pedido dos veces casi a la
+// vez: enterFlow lo llama tras getSession, y el callback de
+// onAuthStateChange (que Supabase dispara al suscribirse con
+// INITIAL_SESSION, y luego en SIGNED_IN / TOKEN_REFRESHED) lo vuelve a
+// pedir por su cuenta vía afterAuth. Sin guarda, la segunda ejecución
+// —ya sin restauración pendiente— terminaba en showView('explorar') y
+// pisaba la pantalla restaurada. Por eso: las llamadas concurrentes
+// comparten la misma promesa y, una vez arrancada y visible, las
+// siguientes son un no-op. Solo se vuelve a ejecutar si la app está
+// oculta (pantalla de entrada: tras cerrar sesión, o con el perfil aún
+// sin crear), que es cuando de verdad hace falta.
+let startAppPromise = null;
+let appBooted = false;
+const APP_REVEAL_SAFETY_MS = 2500;
+let appRevealSafetyTimer = null;
+
+function revealApp() {
+  if (appRevealSafetyTimer) { clearTimeout(appRevealSafetyTimer); appRevealSafetyTimer = null; }
+  $('#app').classList.remove('hidden');
+}
+
+function armAppRevealSafety() {
+  if (appRevealSafetyTimer) clearTimeout(appRevealSafetyTimer);
+  appRevealSafetyTimer = setTimeout(() => {
+    appRevealSafetyTimer = null;
+    if (!$('#app').classList.contains('hidden')) return;
+    // Red de seguridad: si algún dato tarda o se cuelga, la app se
+    // revela con la vista por defecto (Explorar es la única visible en
+    // el HTML) en vez de quedarse en negro. No se toca el registro de
+    // navegación: si la restauración sigue en curso, al llegar los
+    // datos cambiará a la pantalla restaurada, que es la que queda.
+    $('#app').classList.remove('hidden');
+  }, APP_REVEAL_SAFETY_MS);
+}
+
+function startApp() {
+  if (startAppPromise) return startAppPromise;
+  if (appBooted && !$('#app').classList.contains('hidden')) return Promise.resolve();
+  startAppPromise = runStartApp()
+    .catch(e => { console.warn('Arranque:', e?.message || e); })
+    .then(() => { appBooted = true; })
+    .finally(() => { startAppPromise = null; });
+  return startAppPromise;
+}
+
+async function runStartApp() {
   $('#ageGate').classList.add('hidden');
   $('#entryScreen').classList.add('hidden');
   $('#profileSetup').classList.add('hidden');
   renderTopbarUser();
-  // La app se revela solo cuando la vista inicial ya está decidida:
-  // así una recarga dentro de una ficha o un chat vuelve a esa pantalla
-  // sin pasar visiblemente por Explorar.
-  await refreshCharacters();
-  renderExplore();
-  await renderChatList();
-  renderAccount();
-  let restoredStartup = false;
-  if (appStartupRestorePending) {
+  armAppRevealSafety();
+  let viewDecided = false;
+  try {
     // Solo la primera entrada de esta carga de página puede restaurar;
     // las siguientes (cerrar sesión y entrar como invitado, por ejemplo)
     // mantienen el comportamiento de siempre: empezar en Explorar.
+    const isPageStartup = appStartupRestorePending;
     appStartupRestorePending = false;
-    try { restoredStartup = await restoreSavedNavigation(); }
-    catch (e) { console.warn('Restaurar navegación:', e?.message || e); }
+    if (isPageStartup) {
+      // Las vistas de pestaña se deciden sin red (el registro vive en
+      // sessionStorage): se muestran y la app se revela ya, sin esperar
+      // a los datos, que se pintan en cuanto llegan justo debajo.
+      const saved = readSavedNavigation();
+      if (saved && saved.view !== 'character' && saved.view !== 'chat') {
+        navigationStartupHandled = true;
+        showView(saved.view);
+        viewDecided = true;
+        revealApp();
+      }
+    }
+    await refreshCharacters();
+    renderExplore();
+    await renderChatList();
+    renderAccount();
+    if (!viewDecided) {
+      let restoredStartup = false;
+      if (isPageStartup) {
+        try { restoredStartup = await restoreSavedNavigation(); }
+        catch (e) { console.warn('Restaurar navegación:', e?.message || e); }
+      }
+      if (!restoredStartup) showView('explorar');
+    }
+  } catch (e) {
+    console.warn('Arranque:', e?.message || e);
+    if (!viewDecided) { try { showView('explorar'); } catch { /* la red de seguridad revela igual */ } }
+  } finally {
+    revealApp();
   }
-  if (!restoredStartup) showView('explorar');
-  $('#app').classList.remove('hidden');
 }
 
 // ---------- Eventos fijos de la interfaz ----------
