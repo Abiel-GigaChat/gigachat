@@ -4,17 +4,33 @@
 // nunca llega al navegador.
 //
 // Cadena de proveedores: se intenta en orden y se avanza al
-// siguiente eslabón cuando el anterior agota su cupo (429) o falla
-// con un error de SU lado (5xx, o fallo de red/timeout del intento).
-// La medición en vivo lo justificó: con cargas grandes un eslabón
-// devolvía 502 intermitentes mientras el siguiente respondía bien,
-// y detener la cadena ahí dejaba al usuario sin respuesta (y a las
-// regeneraciones correctivas del cliente sin su segundo intento).
-// Un 4xx que no sea 429 (p. ej. un 400 de petición inválida) SÍ
-// detiene la cadena: la petición está mal formada y repetirla en
-// otro proveedor no la arregla. Los cupos gratuitos de Groq son
-// POR MODELO, así que cada modelo de Groq de la cadena tiene su
-// propio cupo diario, separado de los demás, con la misma clave.
+// siguiente eslabón ante CUALQUIER fallo de ese eslabón: cupo
+// agotado (429), error de su lado (5xx, o fallo de red/timeout
+// del intento), cualquier otro error HTTP (incluido un 4xx que
+// no sea 429) o una negativa devuelta como texto con HTTP 200
+// (ver isBareRefusal, más abajo). La medición en vivo lo
+// justificó: con cargas grandes un eslabón devolvía 502
+// intermitentes mientras el siguiente respondía bien, y detener
+// la cadena ahí dejaba al usuario sin respuesta (y a las
+// regeneraciones correctivas del cliente sin su segundo
+// intento). Y un proveedor puede RECHAZAR una petición en
+// personaje de dos maneras: con un error HTTP (Groq a veces
+// responde 400 ante contenido que no acepta) o con un 200 cuyo
+// texto completo es la negativa desnuda («Lo siento, pero no
+// puedo continuar con esta conversación.»). Antes, la primera
+// forma detenía la cadena (la regla antigua paraba ante todo
+// 4xx no-429, pensando en peticiones mal formadas) y la segunda
+// se entregaba al usuario como si el personaje lo hubiera
+// rechazado. Nuestros payloads los construye la propia app,
+// bien formados por construcción —la petición del cliente se
+// valida antes de la cadena y un cuerpo inválido ni siquiera
+// llega hasta aquí—, así que un 400 de un proveedor es en la
+// práctica un rechazo suyo, y otro eslabón puede aceptar la
+// misma petición. Si TODOS los eslabones fallan o se niegan,
+// sale el mensaje amable de error de siempre, nunca la
+// negativa. Los cupos gratuitos de Groq son POR MODELO, así
+// que cada modelo de Groq de la cadena tiene su propio cupo
+// diario, separado de los demás, con la misma clave.
 // El usuario nunca nota qué eslabón respondió.
 //
 // Variables de entorno (Vercel → Settings → Environment Variables):
@@ -322,6 +338,40 @@ export default async function handler(req, res) {
   // parseo por líneas devolvía una sola «ruta» y nadie reintentaba).
   const usable = (t) => !!t && (mode !== 'routes' || parseRoutes(t).length >= 3);
 
+  // Negativa desnuda del proveedor: un 200 cuyo texto COMPLETO es
+  // solo el rechazo («Lo siento, pero no puedo continuar con esta
+  // conversación.»). Se trata como fallo del eslabón y la cadena
+  // avanza: otro modelo puede aceptar la misma petición. El
+  // criterio es conservador a propósito, para jamás comerse una
+  // respuesta en personaje:
+  //   - el texto entero es corto (≤ REFUSAL_MAX_CHARS): una
+  //     negativa real no trae nada más; una respuesta de rol con
+  //     un «lo siento, no puedo» dentro es mucho más larga;
+  //   - EMPIEZA con una fórmula de rechazo conocida (español o
+  //     inglés): el patrón va anclado al inicio, no «contiene»;
+  //   - no contiene comillas de diálogo (« " " «) ni marcas de
+  //     narración (*...*): si el personaje HABLA o se narra algo,
+  //     es respuesta en personaje y se devuelve tal cual, aunque
+  //     dentro diga «lo siento, pero no puedo seguir fingiendo».
+  const REFUSAL_MAX_CHARS = 160;
+  const REFUSAL_PATTERNS = [
+    /^lo\s+siento[,.\s]+(pero\s+)?no\s+puedo/i,
+    /^lo\s+lamento[,.\s]+(pero\s+)?no\s+puedo/i,
+    /^perd[óo]n[,.\s]+(pero\s+)?no\s+puedo/i,
+    /^no\s+puedo\s+continuar/i,
+    /^i'?m\s+sorry[,.\s]+but\s+i\s+(can'?t|cannot)/i,
+    /^i\s+am\s+sorry[,.\s]+but\s+i\s+(can'?t|cannot)/i,
+    /^sorry[,.\s]+but\s+i\s+(can'?t|cannot)/i,
+    /^i\s+(can'?t|cannot)\s+continue/i,
+    /^i\s+(can'?t|cannot)\s+help\s+with/i
+  ];
+  const isBareRefusal = (t) => {
+    const s = String(t || '').trim();
+    if (!s || s.length > REFUSAL_MAX_CHARS) return false;
+    if (/["“”«»*]/.test(s)) return false; // diálogo o narración: es el personaje
+    return REFUSAL_PATTERNS.some(re => re.test(s));
+  };
+
   // Flujo completo contra un proveedor: la llamada, un reintento corto
   // si hay límite por minuto y un reintento si la respuesta vino vacía
   // o inservible. Devuelve { text } o { errorResult }.
@@ -352,28 +402,50 @@ export default async function handler(req, res) {
         text = r2.text;
       }
     }
+
+    if (isBareRefusal(text)) {
+      // El proveedor «respondió» negándose: no es una respuesta
+      // válida, es un fallo de este eslabón. Se devuelve como un
+      // error sintético del lado del proveedor (502) para que la
+      // cadena avance al siguiente eslabón; si todos se niegan,
+      // el llamador mostrará el mensaje amable de error, nunca la
+      // negativa. Sin reintento en el mismo eslabón: quien se
+      // niega una vez se niega dos, y el turno no puede esperar.
+      return {
+        errorResult: {
+          detail: 'El proveedor respondió con una negativa de texto en vez de una respuesta en personaje.',
+          status: 502,
+          retryAfterSec: null
+        }
+      };
+    }
     return { text: text || '' };
   };
 
   try {
     // Se recorre la cadena en orden. Se avanza al siguiente eslabón
-    // cuando el anterior termina en error de cupo (429: el cupo
-    // diario agotado, o un límite por minuto que ni con el reintento
-    // se resolvió) O en un error del lado del proveedor (5xx, que
-    // incluye el 502 sintético de un fallo de red/timeout en
-    // attempt): son fallos de ESE eslabón, no de la petición, y el
-    // siguiente puede responder bien (medido en vivo: 502
-    // intermitentes con cargas grandes en un eslabón mientras el
-    // siguiente contestaba a la primera). Un 4xx que no sea 429
-    // detiene la cadena: la petición está mal formada y repetirla
-    // en otro proveedor no la arregla.
+    // ante CUALQUIER fallo del anterior: error de cupo (429: el
+    // cupo diario agotado, o un límite por minuto que ni con el
+    // reintento se resolvió), error del lado del proveedor (5xx,
+    // que incluye el 502 sintético de un fallo de red/timeout en
+    // attempt), cualquier otro error HTTP (un 4xx no-429: nuestros
+    // payloads los construye la app, bien formados por
+    // construcción, así que en la práctica es un rechazo de ese
+    // proveedor y otro eslabón puede aceptar la petición) o una
+    // negativa devuelta como texto (el 502 sintético de
+    // isBareRefusal). Son fallos de ESE eslabón, no de la
+    // petición, y el siguiente puede responder bien (medido en
+    // vivo: 502 intermitentes con cargas grandes en un eslabón
+    // mientras el siguiente contestaba a la primera; y negativas
+    // ante contenido leve en personaje que el siguiente eslabón
+    // respondía sin problema). La cadena solo se agota cuando
+    // todos los eslabones han fallado.
     const chainErrors = [];
     let outcome = null;
     for (let i = 0; i < chain.length; i++) {
       outcome = await runFlow(chain[i]);
       if (!outcome.errorResult) break;
       const st = outcome.errorResult.status;
-      if (st !== 429 && !(st >= 500)) break;
       chainErrors.push(outcome.errorResult);
       if (i < chain.length - 1) {
         console.error(`Eslabón falló (${st}); probando el siguiente de la cadena.`);
@@ -391,8 +463,8 @@ export default async function handler(req, res) {
           ? { status: 429, detail: daily.detail }
           : outcome.errorResult);
       } else {
-        // Todos los eslabones fallaron (o uno detuvo la cadena con
-        // un 4xx): el mensaje amable de siempre.
+        // Todos los eslabones fallaron o se negaron: el mensaje
+        // amable de siempre (nunca la negativa de un proveedor).
         sendProviderError(outcome.errorResult);
       }
       return;
