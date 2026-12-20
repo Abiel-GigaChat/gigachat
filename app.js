@@ -3659,9 +3659,27 @@ async function onRoutes() {
   }
 }
 
+// La cabecera del panel de rutas, con su botón de cierre. El panel
+// abierto oculta la barra de acciones fija (updateChatActions), así
+// que SIN una salida propia el lector quedaba atrapado en el panel:
+// no podía cerrarlo sin elegir una ruta y su única escapatoria era
+// recargar la página (reportado por Abimael con captura). El cierre
+// llama a hideRoutes(), que es quien restaura la barra.
+function routePanelHeadHTML() {
+  return `
+    <div class="route-head">
+      <span class="route-head-title">Rutas a elegir</span>
+      <button class="route-close" data-routeclose type="button" aria-label="Cerrar rutas" title="Cerrar sin elegir ruta">✕</button>
+    </div>`;
+}
+function wireRoutePanelClose(panel) {
+  panel.querySelectorAll('[data-routeclose]').forEach(btn =>
+    btn.addEventListener('click', () => hideRoutes()));
+}
+
 function showRoutes(routes) {
   const panel = $('#routePanel');
-  panel.innerHTML = routes.map((r, i) => `
+  panel.innerHTML = routePanelHeadHTML() + routes.map((r, i) => `
     <div class="route-option route-${r.type}">
       <button class="route-send" data-route="${i}" type="button">
         <span class="route-tag">${routeTypeLabel(r.type)}</span>
@@ -3674,12 +3692,13 @@ function showRoutes(routes) {
     btn.addEventListener('click', () => sendRoute(routes[Number(btn.dataset.route)])));
   panel.querySelectorAll('[data-routeedit]').forEach(btn =>
     btn.addEventListener('click', () => editRoute(Number(btn.dataset.routeedit), routes)));
+  wireRoutePanelClose(panel);
   updateChatActions();
   scrollMessagesDown();
 }
 function showRoutesError(message) {
   const panel = $('#routePanel');
-  panel.innerHTML = `
+  panel.innerHTML = routePanelHeadHTML() + `
     <div class="route-error">
       <p>${esc(message || 'No se pudieron generar las rutas.')}</p>
       <button class="btn" data-routeretry type="button">Reintentar</button>
@@ -3687,6 +3706,7 @@ function showRoutesError(message) {
   panel.classList.remove('hidden');
   panel.querySelectorAll('[data-routeretry]').forEach(btn =>
     btn.addEventListener('click', () => onRoutes()));
+  wireRoutePanelClose(panel);
   updateChatActions();
   scrollMessagesDown();
 }
