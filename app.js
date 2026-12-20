@@ -1677,7 +1677,10 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // más presente al generar.
     const data = await callAi({
       extraInstruction,
-      tailInstruction: guard ? secondaryTurnInstruction(guard.sc) : '',
+      // La cola del turno: la instrucción de turno del secundario, o
+      // la que traiga el propio guard (guard.tail: en «Seguir
+      // historia» con foco es la dirección de continuación).
+      tailInstruction: guard ? (guard.tail || secondaryTurnInstruction(guard.sc)) : '',
       excludeLastAssistant: replaceLast
     });
     let text = cleanReply(data && data.text, character);
@@ -1687,25 +1690,34 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     if (guard) {
       // GUARDIÁN DE SECUNDARIOS: la respuesta se revisa en local
       // (secondaryReplyFailures) y, si incumple la dirección del
-      // turno, se descarta y se regenera UNA sola vez: el intento
-      // fallido viaja como último mensaje del asistente y la cola de
-      // la petición es una corrección que nombra el error cometido.
-      // Si la segunda también incumple, se muestra la segunda: nada
-      // de bucles. Todo es silencioso, sin cambios de UI: el lector
-      // solo ve la respuesta final. Y si la regeneración falla (red,
-      // cupo), se conserva el primer intento antes que un error.
-      const failures = secondaryReplyFailures(text, guard.sc, guard.userText);
-      if (failures.length) {
+      // turno, se descarta y se regenera: los intentos fallidos
+      // viajan como últimos mensajes del asistente y la cola de la
+      // petición es una corrección que nombra los errores cometidos.
+      // Regeneraciones permitidas: UNA en turnos normales; en turnos
+      // de CANAL, DOS (la segunda con la corrección escalada de
+      // plantilla literal), es decir, máximo 3 intentos totales solo
+      // en ese caso. Agotadas las regeneraciones se muestra el último
+      // intento: nada de bucles. Todo es silencioso, sin cambios de
+      // UI: el lector solo ve la respuesta final. Y si una
+      // regeneración falla (red, cupo) o llega vacía, se conserva el
+      // último texto obtenido antes que un error.
+      const maxRegens = isChannelTurn(guard.userText) ? 2 : 1;
+      const failedAttempts = [];
+      let failures = secondaryReplyFailures(text, guard.sc, guard.userText);
+      for (let regen = 1; regen <= maxRegens && failures.length; regen++) {
+        failedAttempts.push(text);
         try {
-          const data2 = await callAi({
+          const dataN = await callAi({
             extraInstruction,
-            tailInstruction: secondaryCorrectionInstruction(guard.sc, failures),
+            tailInstruction: secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText),
             excludeLastAssistant: replaceLast,
-            appendMessages: [{ role: 'assistant', content: text }]
+            appendMessages: failedAttempts.map(t => ({ role: 'assistant', content: t }))
           });
-          const text2 = cleanReply(data2 && data2.text, character);
-          if (text2) text = text2;
-        } catch { /* regeneración fallida: se muestra el primer intento */ }
+          const textN = cleanReply(dataN && dataN.text, character);
+          if (!textN) break;
+          text = textN;
+          failures = secondaryReplyFailures(text, guard.sc, guard.userText);
+        } catch { break; /* regeneración fallida: se muestra el último intento */ }
       }
     }
     if (replaceLast) {
@@ -1815,7 +1827,7 @@ function secondaryTurnInstruction(sc) {
   return `INSTRUCCIÓN DE TURNO — HABLA UN PERSONAJE SECUNDARIO: en su último mensaje, el lector se dirige a ${sc.name} (personaje secundario de esta historia: ${sc.who}), NO a ${mainName}. En ESTA respuesta:
 - Protagoniza ${sc.name}: habla con SU voz, su personalidad y sus palabras.
 - DIRECCIÓN DEL INTERCAMBIO (fíjala bien, NO la inviertas): quien le escribe o le habla a ${sc.name} es EL LECTOR, y quien responde es ${sc.name}, respondiéndole AL LECTOR: ${sc.name} habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL lo que ÉL le escribió o le dijo.
-- Si el mensaje del lector es un SMS, un WhatsApp, una llamada o una nota PARA ${sc.name}, la respuesta de ${sc.name} ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena de ${mainName}: primero la acotación [Te llega un mensaje de ${sc.name}] y luego su texto entre asteriscos (*su respuesta al lector*).
+- Si el mensaje del lector es un SMS, un WhatsApp, una llamada o una nota PARA ${sc.name}, la respuesta de ${sc.name} ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena de ${mainName}: la respuesta EMPIEZA con la línea exacta [Te llega un mensaje de ${sc.name}] —o [Te llega una llamada de ${sc.name}] si lo que le llega al lector es una llamada—, como PRIMERA línea, sin ninguna narración antes, y después su texto entre asteriscos (*su respuesta al lector*).
 - PROHIBIDO en esta respuesta: narrar a ${mainName} recibiendo un mensaje de ${sc.name} o respondiéndolo (el teléfono que suena es el DEL LECTOR, no el de ${mainName}); poner las palabras o las acciones del lector en boca de ${sc.name}, de ${mainName} o de cualquier personaje (lo que el lector escribió lo dijo e hizo EL LECTOR, nadie más); y convertir el intercambio lector↔${sc.name} en una conversación entre ${mainName} y ${sc.name} observada desde fuera.
 - EJEMPLO CORRECTO (sigue este patrón): si el lector escribe «En un semáforo rojo le mando un sms a ${sc.name}: Ya voy en camino, espérame ahí, no tardo», la respuesta es el mensaje de ${sc.name} llegando al teléfono DEL LECTOR: [Te llega un mensaje de ${sc.name}] *Vale, aquí te espero. Maneja con cuidado* — ${sc.name} le contesta AL LECTOR lo que el lector le escribió; nadie más toca ese intercambio.
 - Si ${sc.name} habla en persona (no por celular), que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
@@ -1827,9 +1839,14 @@ function secondaryTurnInstruction(sc) {
 // El guardián es la segunda mitad de la garantía (la primera es la
 // cola de máxima recencia en callAi): revisa la respuesta YA
 // generada de un turno dirigido a un secundario y, si incumple, la
-// app la descarta y regenera UNA vez con la corrección. Vive en
-// generateReply y se alimenta de guard = { sc, userText } que pasan
-// onSend y onRedo.
+// app la descarta y regenera con la corrección. Vive en
+// generateReply y se alimenta de guard = { sc, userText, tail? } que
+// pasan onSend, onRedo y —cuando hay un secundario en foco—
+// onContinue (ver currentFocusSecondary). Regeneraciones: UNA en
+// turnos normales; en turnos de CANAL (SMS/WhatsApp/llamada al
+// secundario), donde el modelo falló tres veces en vivo, se permite
+// una SEGUNDA con la corrección escalada de plantilla literal
+// (máximo 3 intentos totales, solo en ese caso).
 
 // ¿El mensaje del lector contacta al secundario por un CANAL (SMS,
 // WhatsApp, llamada, nota) en vez de hablarle en persona? Heurística
@@ -1848,12 +1865,88 @@ function isChannelTurn(userText) {
   return false;
 }
 
+// ¿El contacto del lector con el secundario es una LLAMADA (no un
+// mensaje escrito)? Decide la variante de la línea de atribución:
+// [Te llega una llamada de X] en vez de [Te llega un mensaje de X].
+function isCallTurn(userText) {
+  return /\b(llamada|llamando|llamar|llamo|llame)\b/.test(foldForMatch(userText));
+}
+
+// La línea EXACTA con la que debe abrir la respuesta de un turno de
+// canal: la acotación del mensaje (o de la llamada) del secundario
+// llegando al teléfono del lector.
+function channelAttributionLine(sc, userText) {
+  return isCallTurn(userText)
+    ? `[Te llega una llamada de ${sc.name}]`
+    : `[Te llega un mensaje de ${sc.name}]`;
+}
+
+// ¿La respuesta ABRE con la atribución del canal del secundario?
+// Recibe el texto de la respuesta ya plegado (minúsculas, sin
+// acentos). CRITERIO EXACTO — se acepta una de estas dos formas:
+//  (a) La primera línea no vacía ES la acotación: empieza por
+//      «[te llega|recibes (un|una) (mensaje|llamada|sms|whatsapp|
+//      texto) de <nombre>]».
+//  (b) Antes de la acotación hay UNA sola línea breve (o el comienzo
+//      de la primera línea) que narra el teléfono DEL LECTOR
+//      vibrando o sonando: menciona móvil/celular/teléfono, menciona
+//      vibra/suena, se refiere al lector («tu» o «del lector») y NO
+//      nombra al personaje principal; y la acotación va justo
+//      después (al inicio de la línea siguiente, o tras ese prólogo
+//      breve dentro de la misma línea).
+// Cualquier otra cosa —narración del principal, narración del propio
+// lector, la acotación enterrada a mitad de la respuesta— NO abre
+// con la atribución y cuenta como incumplimiento 'canal'.
+function channelOpeningOk(reply, name, mainName) {
+  const escName = escapeRegExp(name);
+  const attStart = new RegExp(`^\\[(te llega|recibes) (un |una )?(mensaje|llamada|sms|whatsapp|texto) de ${escName}\\]`);
+  const attAny = new RegExp(`\\[(te llega|recibes) (un |una )?(mensaje|llamada|sms|whatsapp|texto) de ${escName}\\]`);
+  // ¿Un fragmento breve narra el teléfono DEL LECTOR vibrando/sonando
+  // (y no es una escena del principal)?
+  const briefReaderPhone = (frag) => {
+    if (!frag || frag.length > 140) return false;
+    if (!/(movil|celular|telefono)/.test(frag)) return false;
+    if (!/(vibra|vibrando|suena|sonando)/.test(frag)) return false;
+    if (!/(\btu\b|del lector)/.test(frag)) return false;
+    if (mainName && mainName !== name) {
+      const mainRe = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(mainName)}(?![\\p{L}\\p{N}])`, 'u');
+      if (mainRe.test(frag)) return false;
+    }
+    return true;
+  };
+  const lines = String(reply || '').split('\n').map(l => l.trim()).filter(Boolean);
+  if (!lines.length) return false;
+  if (attStart.test(lines[0])) return true;
+  // Prólogo breve dentro de la primera línea, acotación a continuación.
+  const m = attAny.exec(lines[0]);
+  if (m && m.index > 0 && briefReaderPhone(lines[0].slice(0, m.index).trim())) return true;
+  // Una línea breve antes y la acotación abriendo la siguiente.
+  if (lines.length >= 2 && attStart.test(lines[1]) && briefReaderPhone(lines[0])) return true;
+  return false;
+}
+
+// ¿La respuesta trae TEXTO ATRIBUIDO al secundario, es decir, él
+// dice algo con su voz? Cuenta como suyo: la acotación del canal
+// ([Te llega un mensaje de X]…), una atribución en persona («X
+// responde:», «X dice…», «X te escribe…») o su nombre seguido de
+// dos puntos y comilla («X: "…"»). Si no hay nada de eso, la
+// respuesta puede nombrar al secundario pero él no contesta: eso es
+// el incumplimiento 'sinRespuesta'.
+function secondarySpeaks(reply, name) {
+  const escName = escapeRegExp(name);
+  if (new RegExp(`(te llega|recibes) (un |una )?(mensaje|llamada|sms|whatsapp|texto) de ${escName}`).test(reply)) return true;
+  if (new RegExp(`${escName} (te |le )?(responde|dice|contesta|escribe|manda|pregunta)`, 'u').test(reply)) return true;
+  if (new RegExp(`${escName}:\\s*["“]`, 'u').test(reply)) return true;
+  return false;
+}
+
 // Revisa la respuesta de un turno dirigido al secundario `sc`, a
 // partir del mensaje del lector `userText`. Devuelve la lista de
-// incumplimientos ('canal', 'principal', 'ausente'); lista vacía =
-// la respuesta cumple y se muestra tal cual, sin regenerar nada.
-// Heurísticas deliberadamente conservadoras: una respuesta correcta
-// no debe disparar regeneraciones (falsos positivos mínimos).
+// incumplimientos ('canal', 'sinRespuesta', 'principal', 'ausente');
+// lista vacía = la respuesta cumple y se muestra tal cual, sin
+// regenerar nada. Heurísticas deliberadamente conservadoras: una
+// respuesta correcta no debe disparar regeneraciones (falsos
+// positivos mínimos).
 function secondaryReplyFailures(text, sc, userText) {
   const failures = [];
   const name = foldForMatch((sc?.name || '').trim());
@@ -1861,16 +1954,26 @@ function secondaryReplyFailures(text, sc, userText) {
   const reply = foldForMatch(text);
   const escName = escapeRegExp(name);
   const nameRe = new RegExp(`(^|[^\\p{L}\\p{N}])${escName}(?![\\p{L}\\p{N}])`, 'u');
+  const main = state.currentCharacter ? foldForMatch(state.currentCharacter.name) : '';
+  const channel = isChannelTurn(userText);
   // 1) CANAL: si el lector le escribió o llamó al secundario, la
-  //    respuesta debe traer la atribución del canal —el mensaje del
-  //    secundario llegando al teléfono DEL LECTOR, con el formato
-  //    definido en la instrucción de turno ([Te llega un mensaje de
-  //    X] o su equivalente con llamada/sms/whatsapp)—. Sin esa marca,
-  //    el intercambio casi seguro lo absorbió el principal.
-  if (isChannelTurn(userText)) {
-    const attRe = new RegExp(`(te llega|recibes) (un |una )?(mensaje|llamada|sms|whatsapp|texto) de ${escName}`);
-    if (!attRe.test(reply)) failures.push('canal');
-  }
+  //    respuesta debe ABRIR con la atribución del canal —el mensaje
+  //    del secundario llegando al teléfono DEL LECTOR, con la línea
+  //    exacta [Te llega un mensaje de X] (o su variante de llamada)
+  //    como primera línea, o tras como máximo una línea breve del
+  //    teléfono del lector vibrando (criterio exacto en
+  //    channelOpeningOk)—. Si la acotación falta o viene enterrada
+  //    tras narración del principal o del propio lector, el
+  //    intercambio lo absorbió otro.
+  if (channel && !channelOpeningOk(reply, name, main)) failures.push('canal');
+  // 1b) SIN RESPUESTA: en un turno de canal, si en la respuesta no
+  //     hay NINGÚN texto atribuido al secundario (ni la acotación
+  //     del canal, ni «X responde:», ni su diálogo atribuido), es
+  //     que la respuesta se limitó a narrar las acciones del propio
+  //     lector (él escribe, envía, maneja…) y cerró la escena sin
+  //     que el secundario contestara — el fallo del primer mensaje
+  //     del video de Abimael —.
+  if (channel && !secondarySpeaks(reply, name)) failures.push('sinRespuesta');
   // 2) EL PRINCIPAL RECIBE LO AJENO: el nombre del principal como
   //    sujeto de un verbo de recepción/respuesta telefónica (recibe,
   //    revisa, contesta, mira…) con un objeto de canal (mensaje,
@@ -1879,7 +1982,6 @@ function secondaryReplyFailures(text, sc, userText) {
   //    el nombre del principal y el verbo NO puede cruzar el nombre
   //    del secundario: si entre ambos aparece el secundario, el
   //    sujeto del verbo es él y no hay robo.
-  const main = state.currentCharacter ? foldForMatch(state.currentCharacter.name) : '';
   if (main && main !== name) {
     const escMain = escapeRegExp(main);
     const verbs = '(recibe|recibir|revisa|revisar|contesta|contestar|responde|responder|mira|mirar|lee|leer|agarra|toma|escucha|escuchar)';
@@ -1899,18 +2001,73 @@ function secondaryReplyFailures(text, sc, userText) {
 // regeneración del guardián: nombra los errores concretos detectados
 // en el intento descartado (que va justo antes de ella, como último
 // mensaje del asistente) y restablece la dirección y el formato.
-function secondaryCorrectionInstruction(sc, failures) {
+// Tiene DOS niveles: el nivel 1 es la corrección completa; el
+// nivel 2 —solo en turnos de canal, cuando el primer intento
+// corregido también falló— es corto e imperativo y se reduce a una
+// plantilla literal que el modelo solo tiene que rellenar.
+function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
   const errs = [];
-  if (failures.includes('canal')) errs.push(`no incluiste la respuesta de ${sc.name} como mensaje en el teléfono del lector: falta la acotación [Te llega un mensaje de ${sc.name}] seguida de su texto entre asteriscos`);
+  if (failures.includes('canal')) errs.push(`la respuesta no abre con la respuesta de ${sc.name} en el teléfono del lector: falta la línea exacta ${channelAttributionLine(sc, userText)} como primera línea, seguida de su texto entre asteriscos`);
+  if (failures.includes('sinRespuesta')) errs.push(`${sc.name} no dice nada en tu intento: la respuesta se limitó a narrar lo que hace el lector y la escena se cerró sin que ${sc.name} contestara`);
   if (failures.includes('principal')) errs.push(`pusiste a ${mainName} recibiendo, revisando o contestando el mensaje dirigido a ${sc.name}: ese mensaje NO es para ${mainName}, y el teléfono que suena es el DEL LECTOR, no el de ${mainName}`);
   if (failures.includes('ausente')) errs.push(`${sc.name} ni siquiera aparece actuando en la respuesta, cuando el mensaje del lector iba dirigido a ${sc.name}`);
+  if (level >= 2) {
+    // Plantilla literal: sin rodeos ni margen de interpretación.
+    return `CORRECCIÓN FINAL Y OBLIGATORIA — TU INTENTO ANTERIOR VOLVIÓ A FALLAR: ${errs.join('; ')}. Haz SOLO esto, sin narrar nada más: Empieza tu respuesta con esta línea exacta: ${channelAttributionLine(sc, userText)} y después escribe solo su respuesta entre asteriscos: *lo que ${sc.name} le contesta al lector, en primera persona, respondiéndole a ÉL*. Nada antes de esa línea: ni narración, ni escena, ni ${mainName}. ${mainName} no aparece en esta respuesta.`;
+  }
   return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO. Errores de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
 - Quien le escribió o le habló a ${sc.name} es EL LECTOR, y quien responde es ${sc.name}, respondiéndole AL LECTOR: ${sc.name} habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL lo que ÉL le escribió o le dijo.
-- Si el lector contactó a ${sc.name} por celular (un SMS, un WhatsApp, una llamada o una nota), la respuesta ES el mensaje de ${sc.name} llegando AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta: primero la acotación [Te llega un mensaje de ${sc.name}] y luego su texto entre asteriscos (*su respuesta al lector*).
+- Si el lector contactó a ${sc.name} por celular (un SMS, un WhatsApp, una llamada o una nota), la respuesta ES el mensaje de ${sc.name} llegando AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta: EMPIEZA la respuesta con la línea exacta ${channelAttributionLine(sc, userText)}, como primera línea y sin ninguna narración antes, y después su texto entre asteriscos (*su respuesta al lector*).
 - Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
 - ${mainName} NO recibe ni contesta mensajes dirigidos a ${sc.name}, no se suma a encuentros ajenos y no pone en su boca las palabras del lector; si el mensaje del lector traía además una escena con ${mainName} presente, ${mainName} aparece solo en una despedida o reacción BREVE, y el intercambio con ${sc.name} es el contenido principal.
 - Mantén el formato de escritura y la brevedad habituales.`;
+}
+
+// ---------- Foco persistente: con quién venía hablando el lector ----------
+// El foco NO se guarda en ningún sitio nuevo: se DERIVA del
+// historial cada vez que hace falta. Es el secundario nombrado por
+// el ÚLTIMO mensaje del lector que nombre a un secundario definido
+// en este chat (la misma detección de detectAddressedSecondary
+// aplicada hacia atrás). Lo necesita «Seguir historia»: continuar
+// no trae mensaje nuevo del lector, así que sin foco derivado la
+// continuación volvía al principal por defecto — en el video de
+// Abimael, tras su SMS a Valeria el primer mensaje ya no robó el
+// turno, pero al darle a «Seguir historia» Rosa volvió a tomar el
+// mando y a «revisar» en SU móvil el mensaje dirigido a Valeria —.
+// Devuelve { sc, userText } —el secundario y el mensaje del lector
+// que lo puso en foco, que es contra el que el guardián juzga
+// (p. ej. si fue un turno de canal)— o null si ningún mensaje del
+// lector nombra a un secundario.
+function currentFocusSecondary() {
+  if (!state.storyCharacters.length) return null;
+  for (let i = state.messages.length - 1; i >= 0; i--) {
+    const m = state.messages[i];
+    if (!m || m.role !== 'user') continue;
+    const sc = detectAddressedSecondary(m.content);
+    if (sc) return { sc, userText: m.content };
+  }
+  return null;
+}
+
+// La dirección de «Seguir historia» cuando hay un secundario en
+// foco: la continuación sigue con ESE personaje y el lector; el
+// principal no reaparece ni recibe mensajes ajenos. Si el mensaje
+// que puso el foco fue de canal (SMS/WhatsApp/llamada), el lector
+// sigue esperando la respuesta del secundario en su teléfono: la
+// continuación debe TRAERLA abriendo con la línea exacta.
+function secondaryContinueInstruction(sc, userText) {
+  const mainName = state.currentCharacter?.name || 'el personaje principal';
+  const lines = [
+    `DIRECCIÓN DE CONTINUACIÓN — EL FOCO ES ${sc.name}: en este chat, el lector venía interactuando con ${sc.name} (personaje secundario de esta historia: ${sc.who}), y «Seguir historia» continúa ESE tramo, con ${sc.name} y el lector. NO se vuelve con ${mainName}.`,
+    `- ${sc.name} sigue siendo el foco: continúa la escena con SU voz, su personalidad y sus palabras, interactuando con el lector, que es su interlocutor.`,
+    `- ${mainName} NO reaparece en esta continuación: no irrumpe, no narra escenas suyas en paralelo para recuperar protagonismo y NO recibe ni contesta mensajes dirigidos a ${sc.name}: el teléfono que suena es el DEL LECTOR, no el de ${mainName}.`
+  ];
+  if (isChannelTurn(userText)) {
+    lines.push(`- El lector contactó a ${sc.name} por celular y su respuesta sigue pendiente: esta continuación la TRAE, y EMPIEZA con la línea exacta ${channelAttributionLine(sc, userText)}, como primera línea y sin ninguna narración antes, seguida de su texto entre asteriscos (*su respuesta al lector*).`);
+  }
+  lines.push('- Avanza la escena un paso, sin repetir ni resumir lo anterior, con el formato de escritura y la brevedad habituales.');
+  return lines.join('\n');
 }
 
 // ---------- Enviar / Rehacer / Seguir / Rutas ----------
@@ -1949,11 +2106,24 @@ async function onRedo() {
   });
 }
 
+const CONTINUE_INSTRUCTION = 'CONTINUAR: sigue la historia desde el último mensaje, sin repetirlo ni resumirlo. Añade un avance nuevo, breve, en el mismo estilo.';
 async function onContinue() {
   if (state.busy) return;
   hideRoutes();
+  // Sin mensaje nuevo del lector, el foco se deriva del historial:
+  // si el lector venía con un secundario, «Seguir historia» continúa
+  // con ESE personaje —dirección de continuación en el sistema y en
+  // la cola, y guardián activo con las mismas heurísticas—. Si no
+  // hay foco secundario, Seguir queda exactamente como siempre.
+  const focus = currentFocusSecondary();
+  if (!focus) {
+    await generateReply({ extraInstruction: CONTINUE_INSTRUCTION });
+    return;
+  }
+  const focusInstruction = secondaryContinueInstruction(focus.sc, focus.userText);
   await generateReply({
-    extraInstruction: 'CONTINUAR: sigue la historia desde el último mensaje, sin repetirlo ni resumirlo. Añade un avance nuevo, breve, en el mismo estilo.'
+    extraInstruction: CONTINUE_INSTRUCTION + '\n\n' + focusInstruction,
+    guard: { sc: focus.sc, userText: focus.userText, tail: focusInstruction }
   });
 }
 
