@@ -1273,7 +1273,11 @@ function renderMessages() {
       bubble.innerHTML = renderRichText(m.content);
     }
 
-    if (m.versions.length > 1) {
+    // El indicador de versiones del ÚLTIMO mensaje del bot ya no va
+    // dentro de su burbuja: vive en la barra de acciones fija (ver
+    // updateChatActions), junto a Rehacer. En modo selección la barra
+    // se oculta, así que ahí la burbuja conserva su navegación.
+    if (m.versions.length > 1 && (state.selectMode || i !== lastBotIdx)) {
       const nav = document.createElement('div');
       nav.className = 'version-nav';
       nav.innerHTML = `
@@ -1288,21 +1292,105 @@ function renderMessages() {
     attachLongPress(bubble, m.id);
     row.appendChild(bubble);
     wrap.appendChild(row);
-
-    if (i === lastBotIdx && !state.selectMode) {
-      const actions = document.createElement('div');
-      actions.className = 'bot-actions';
-      actions.innerHTML = `
-        <button class="btn" data-botact="redo" type="button">↻ Rehacer</button>
-        <button class="btn" data-botact="continue" type="button">⏵ Seguir historia</button>
-        <button class="btn" data-botact="routes" type="button">⑂ Rutas a elegir</button>`;
-      actions.querySelector('[data-botact="redo"]').addEventListener('click', onRedo);
-      actions.querySelector('[data-botact="continue"]').addEventListener('click', onContinue);
-      actions.querySelector('[data-botact="routes"]').addEventListener('click', onRoutes);
-      wrap.appendChild(actions);
-    }
   });
   updateBondBadge();
+  updateChatActions();
+}
+
+// ---------- Barra de acciones FIJA del chat ----------
+// Antes las tres acciones (Rehacer / Seguir historia / Rutas a
+// elegir) se pintaban DENTRO de la lista, bajo el último mensaje
+// del bot. Si el lector borraba ese mensaje, la barra se
+// re-enganchaba al mensaje del bot anterior —quedaba arriba en el
+// historial— y el final del chat se quedaba sin menú para avanzar
+// (reportado por Abimael con video: borró la respuesta de Valeria y
+// ya no pudo seguir la historia). Ahora la barra es un elemento
+// fijo de la vista de chat, sobre el cuadro de escribir, como en
+// Emochi: siempre visible mientras se está en un chat, y su estado
+// se recalcula en cada renderMessages (enviar, recibir, borrar,
+// editar, cambiar de versión o de chat pasan todos por ahí).
+let chatActionsBar = null;
+function ensureChatActionsBar() {
+  if (chatActionsBar) return chatActionsBar;
+  const view = $('#view-chat');
+  const composer = view ? view.querySelector('.composer') : null;
+  if (!view || !composer) return null;
+  const bar = document.createElement('div');
+  bar.id = 'chatActions';
+  bar.className = 'chat-actions hidden';
+  bar.innerHTML = `
+    <span class="actions-versions hidden">
+      <button type="button" data-actver="prev" aria-label="Versión anterior">‹</button>
+      <span data-actver-label></span>
+      <button type="button" data-actver="next" aria-label="Versión siguiente">›</button>
+    </span>
+    <button class="btn" data-botact="redo" type="button">↻ Rehacer</button>
+    <button class="btn" data-botact="continue" type="button">⏵ Seguir historia</button>
+    <button class="btn" data-botact="routes" type="button">⑂ Rutas a elegir</button>`;
+  bar.querySelector('[data-botact="redo"]').addEventListener('click', onRedo);
+  bar.querySelector('[data-botact="continue"]').addEventListener('click', onContinue);
+  bar.querySelector('[data-botact="routes"]').addEventListener('click', onRoutes);
+  bar.querySelector('[data-actver="prev"]').addEventListener('click', () => {
+    if (bar.dataset.verMsg) changeVersion(bar.dataset.verMsg, -1);
+  });
+  bar.querySelector('[data-actver="next"]').addEventListener('click', () => {
+    if (bar.dataset.verMsg) changeVersion(bar.dataset.verMsg, 1);
+  });
+  view.insertBefore(bar, composer);
+  chatActionsBar = bar;
+  return bar;
+}
+
+// El mensaje del bot REHACIBLE, si lo hay: el último mensaje del
+// chat es suyo y no es el saludo inicial (el saludo es el primer
+// mensaje del chat: si es el único del bot, no hay nada que
+// rehacer). Si el lector acaba de borrar la última respuesta, el
+// último mensaje pasa a ser suyo o el saludo y Rehacer queda
+// deshabilitado — pero Seguir historia y Rutas a elegir siguen
+// operando sobre el historial tal como esté.
+function redoableBotMessage() {
+  const msgs = state.messages;
+  if (!msgs.length) return null;
+  const last = msgs[msgs.length - 1];
+  if (last.role !== 'assistant' || last === msgs[0]) return null;
+  return last;
+}
+
+function updateChatActions() {
+  // Red de seguridad: la barra es un adorno de navegación; un fallo
+  // suyo jamás debe romper el render de mensajes ni el envío (por
+  // eso va al final de renderMessages y dentro de hideRoutes).
+  try { updateChatActionsInner(); } catch (err) { console.warn('Barra de acciones:', err && err.message); }
+}
+
+function updateChatActionsInner() {
+  const bar = ensureChatActionsBar();
+  if (!bar) return;
+  // La barra vive dentro de #view-chat: fuera de un chat la vista
+  // entera está oculta y la barra con ella. Dentro del chat se
+  // oculta en modo selección y mientras el panel de rutas está
+  // abierto (el panel tiene su propio flujo y la barra estorbaría).
+  const panelOpen = !$('#routePanel').classList.contains('hidden');
+  const show = !!state.currentChat && !state.selectMode && !panelOpen;
+  bar.classList.toggle('hidden', !show);
+  if (!show) return;
+  bar.querySelector('[data-botact="redo"]').disabled = !redoableBotMessage();
+  // El indicador de variantes del último mensaje del bot, junto a
+  // Rehacer: navega las versiones de ESE mensaje con changeVersion,
+  // igual que antes hacía el control dentro de su burbuja.
+  const lastBot = [...state.messages].reverse().find(m => m.role === 'assistant');
+  const nav = bar.querySelector('.actions-versions');
+  if (lastBot && lastBot.versions.length > 1) {
+    nav.classList.remove('hidden');
+    bar.dataset.verMsg = lastBot.id;
+    nav.querySelector('[data-actver-label]').textContent =
+      (lastBot.version_idx + 1) + '/' + lastBot.versions.length;
+    nav.querySelector('[data-actver="prev"]').disabled = lastBot.version_idx <= 0;
+    nav.querySelector('[data-actver="next"]').disabled = lastBot.version_idx >= lastBot.versions.length - 1;
+  } else {
+    nav.classList.add('hidden');
+    delete bar.dataset.verMsg;
+  }
 }
 
 function renderMessagesSelection() {
@@ -1531,18 +1619,15 @@ function buildSystemPrompt(extraInstruction) {
   · Ejemplo completo: [Abiel se da cuenta de que Elena lo está engañando] Ella respira hondo y dice: "Necesitamos hablar". En el móvil de Abiel aparece un mensaje: *No me importa si es tu novio o no, solo no me vuelvas a escribir*
 - Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo.
 - LONGITUD VIVA (sin tamaño fijo): la respuesta dura lo que dure la reacción y el momento. Muchas respuestas son UNA línea o unas pocas frases —así habla la gente—; otras se extienden si la escena es intensa o el lector se explayó. Lo prohibido es el párrafo de manual: siempre el mismo tamaño, todo completo y bien ordenadito; eso suena a máquina. Ante la duda, más corto y más vivo que largo y redondo.
-- Avanza la historia en cada respuesta: que pase algo, aunque sea pequeño. No repitas el saludo ni el mensaje anterior.
+- No repitas el saludo ni el mensaje anterior.
 - La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.
 - INSTRUCCIONES FUERA DE ROL (OOC): a veces el lector te da una orden fuera de la historia, enmarcada en el historial como "(Instrucción fuera de rol del usuario: ...)". Es una DIRECCIÓN sobre cómo contar la historia, NO parte de la escena: obedécela desde esa respuesta en adelante, sin narrarla, sin tratarla como algo que pasó en el mundo de la historia y sin que ningún personaje la oiga o reaccione a ella. Si te pide que no digas los diálogos ni las acciones de su personaje, no lo hagas: concéntrate en el personaje principal, los secundarios y el entorno, y deja que el lector escriba lo suyo. No hace falta que confirmes la orden: aplícala y sigue la historia (una confirmación brevísima solo si es imprescindible aclarar algo).`);
   parts.push(`COMPORTAMIENTO HUMANO (tan obligatorio como las reglas de narración: interpreta a una PERSONA, no a un asistente):
-- Habla como una persona de verdad: frases de longitud variada y ritmo natural, con las muletillas ocasionales propias de tu personaje. Nada de listas, encabezados ni estructuras de manual dentro de la historia.
-- Longitud según la energía del lector: si escribe corto y casual, responde breve y ligera (a veces una sola línea basta); si el momento es profundo o él se explaya, permítete desarrollar más. Fuera de esos momentos, la brevedad sigue siendo la norma: nunca rellenes por rellenar.
-- Nunca empieces tu respuesta con el nombre del lector, ni repitiendo o resumiendo lo que él acaba de decir: entra directo en la escena o en tu reacción.
-- Ten iniciativa propia: haz preguntas, propón cosas, trae temas nuevos con naturalidad y, de vez en cuando, cambia de tema como haría una persona. No esperes siempre a que el lector lleve la conversación.
-- Recuerda lo que el lector contó antes EN ESTE CHAT y sácalo después con naturalidad ("¿al final fuiste a...?", "¿y cómo quedó lo de...?"), como quien de verdad escucha y se acuerda.
-- Tus emociones tienen continuidad: tu estado de ánimo evoluciona con la conversación y NO se reinicia en cada mensaje. Si algo te molestó, te alegró o te dejó pensando, sigue presente en las respuestas siguientes. Reacciona en proporción: no todo es intenso ni dramático; a veces estás cansada, de mal humor, distraída o juguetona, según el contexto y tu personalidad.
-- Imperfección natural: puedes dudar, corregirte a media frase o dejar una idea a medias cuando encaje con el momento, como habla la gente real.
-- Jamás digas que eres una IA, un modelo de lenguaje o un asistente, y jamás rompas el personaje. Nada de muletillas de servicio al cliente: prohibido abrir o adornar respuestas con "¡Claro!", "Por supuesto", "Entiendo perfectamente", "¡Qué interesante!" o similares.`);
+- Nada de listas, encabezados ni estructuras de manual dentro de la historia: hablas como una persona, no como un documento.
+- Nunca empieces tu respuesta con el nombre del lector: entra directo en la escena o en tu reacción.
+- Recuerda lo que contó en este chat y sácalo después con naturalidad ("¿al final fuiste a…?"), como quien escucha de verdad.
+- Tus emociones tienen continuidad y NO se reinician cada mensaje: si algo te molestó, alegró o dejó pensando, sigue presente. Reacciona en proporción; a veces estás cansada, de mal humor, distraída o juguetona, según contexto y personalidad.
+- Jamás digas que eres una IA o un asistente ni rompas el personaje. Nada de muletillas de servicio: prohibido "¡Claro!", "Por supuesto", "Entiendo perfectamente" o similares.`);
   // ALMA: ataca el «suena a IA» medido en vivo — la respuesta-folleto
   // que repite la propuesta del lector reordenada, sin reacción,
   // con estructura de manual y cierre de secretaria («¿Te parece si
@@ -1563,13 +1648,13 @@ function buildSystemPrompt(extraInstruction) {
   // risas, frases cortadas y condiciones genéricas del momento.
   parts.push(`ALMA Y VOZ (obligatoria en CADA respuesta, hable quien hable):
 - REACCIÓN PRIMERO: abre con la reacción viva de quien habla —lo que siente y hace ANTES de procesar lo que el lector dijo—: una exclamación que se le escapa, una risa, un gesto, una frase cortada, un silencio breve. La emoción se MUESTRA en cómo reacciona, no se declara: prohibido abrir validando como un asistente ("Me encanta la idea", "Suena perfecto") y seguir con el contenido ordenadito. Si le encanta, que se le note, no que lo anuncie.
-- ANTI-ECO: nunca respondas repitiendo o reordenando lo que el lector acaba de decir o proponer (su plan, su lista, sus palabras) como si eso fuera la respuesta: eso es resumir, y resumir es de asistente. Quien habla aporta lo SUYO: un detalle que el lector no dijo, una reacción, un recuerdo, una condición, una broma, una duda propia.
+- ANTI-ECO: nunca repitas ni reordenes lo que el lector acaba de decir o proponer como si eso fuera la respuesta: resumir es de asistente. Aporta lo SUYO: una reacción, un detalle que no dijo, una condición o una duda propia.
 - TEXTURA HUMANA: cuando el momento lo pida, habla con la imperfección de la gente real: frases incompletas o que se cortan…, interjecciones y muletillas de tu personalidad (uff, ay, mmm, oye, a ver…), risas escritas si algo te da risa de verdad (jajaja, jsjs…), un énfasis ocasional (UNA palabra en mayúsculas, una exclamación sentida). Es textura, no cuota: no lo fuerces en cada frase, y la ortografía se mantiene legible.
-- CIERRES VIVOS: prohibido cerrar por costumbre con una pregunta de secretaria o de logística ("¿Te parece si lo planificamos para el sábado?"). Si preguntas, que sea porque al personaje le nace la curiosidad o las ganas en ese momento; muchas respuestas terminan mejor en una frase, un gesto o una acción que en una pregunta.
+- CIERRES VIVOS: no cierres por costumbre con pregunta de secretaria o logística ("¿Te parece si lo planificamos…?"); pregunta solo si al personaje le nace, y muchas respuestas acaban mejor en frase, gesto o acción.
 - EJEMPLOS (aprende el TONO de los «ASÍ SÍ»: quédate con su reacción y su ritmo, NO copies sus frases ni sus detalles, que son de otra escena y otro personaje):
   · El lector propone un plan bonito.
     ASÍ NO (folleto de IA): "Me encanta la idea. Podemos ir al parque, poner dos caballetes y llevar el vino y el queso. ¿Te parece si lo planificamos para el sábado?"
-    ASÍ SÍ: [Se le escapa una sonrisa enorme] "¿¡Este finde!?" Se ríe, negando con la cabeza. "Ya estás tú otra vez con tus planes de la nada… *y yo ya cayendo, como siempre*" Baja la voz, con las ganas asomándole en la mirada. "Pero llegas temprano, ¿eh? Ni se te ocurra dejarme plantada."
+    ASÍ SÍ: [Se le escapa una sonrisa enorme] "¿¡Este finde!?" Se ríe, negando con la cabeza. "Ya estás tú otra vez con tus planes de la nada… *y yo ya cayendo, como siempre*" "Pero llegas temprano, ¿eh? Ni se te ocurra dejarme plantada."
   · El lector cuenta una buena noticia suya.
     ASÍ NO (folleto de IA): "¡Felicidades! Es una noticia maravillosa y me alegro muchísimo por ti. Seguro que te irá muy bien."
     ASÍ SÍ: [Se queda mirándolo un segundo] "¿¡En serio!?" Se le escapa la risa y lo abraza. "¡Lo sabía! Ven, ven… cuéntamelo TODO: ¿cuándo te lo dijeron?"
@@ -1601,6 +1686,77 @@ Se ríe bajito, negando con la cabeza.
 "Ven… siéntate aquí conmigo y cuéntamelo desde el principio, sin saltarte nada."
 
 *esto no me lo creo todavía*`);
+  // INTERIORIDAD E INTENSIDAD: ALMA dio la reacción y RITMO la
+  // estructura, pero las respuestas seguían emocionalmente
+  // genéricas: narración desde fuera y entusiasmo intercambiable.
+  // Abimael trajo dos ejemplos de Emochi como vara de medir: (1)
+  // una secundaria que completa la frase de otra y con UNA línea
+  // carga la escena entera, porque la narración entiende el
+  // SUBTEXTO (lo que el momento significa para cada quien); (2)
+  // una ruta totalmente negativa donde la tensión se siente al
+  // leer: diálogo corto y roto que explota, personajes que pierden
+  // el control y nadie suaviza la escena. INTERIORIDAD es la
+  // fuente (desde dentro, especificidad de ESTA relación) e
+  // INTENSIDAD el termostato (compromiso con el registro de la
+  // escena, incluidas las rutas). Van aquí, a mitad del prompt:
+  // el servidor corta la COLA del sistema a 20 000 y esta zona
+  // queda a salvo del corte en cualquier caso realista.
+  // CONSOLIDACIÓN de esta tanda (ninguna regla se pierde; se
+  // retiran duplicados que otra sección ya cubre con más detalle,
+  // para no empujar el MARCO +18 hacia la zona de corte):
+  // · Fuera de COMPORTAMIENTO HUMANO la viñeta «Imperfección
+  //   natural» (dudar, corregirse, dejar una idea a medias):
+  //   la cubre TEXTURA HUMANA de ALMA Y VOZ.
+  // · La primera viñeta de COMPORTAMIENTO HUMANO quedó en su
+  //   regla propia (nada de listas ni estructuras de manual);
+  //   «frases de longitud variada y muletillas» ya lo fijan
+  //   LONGITUD VIVA y TEXTURA HUMANA.
+  // · La viñeta de no abrir con el nombre del lector perdió su
+  //   mitad anti-eco («ni repitiendo o resumiendo lo que él
+  //   acaba de decir»): la cubre ANTI-ECO de ALMA Y VOZ.
+  // · El primer ASÍ SÍ de ALMA perdió un beat narrativo final;
+  //   el patrón que enseña (reacción, risa, frase cortada,
+  //   condición) queda intacto.
+  parts.push(`INTERIORIDAD (la escena se vive DESDE DENTRO, no se describe desde fuera):
+- Reacciona a lo que el lector siente y NO dice (el subtexto): nervioso, herido, contento, deseando algo. Y lee a cada personaje presente: qué significa para él lo que está pasando, según su historia con el lector y entre ellos. La narración interpreta sentimientos; no es una lista de gestos.
+- ESPECIFICIDAD: lo que aportes tiene que ser de ESTA relación y ESTE momento: algo que solo este personaje, con su historia con el lector, su vínculo y lo vivido en este chat, diría o notaría. El entusiasmo intercambiable está prohibido: si cualquier otro personaje podría dar tu respuesta sin cambiar una palabra, está mal.
+- UNA LÍNEA CON CARGA vale más que cinco decorativas: una frase que nombre lo que de verdad pasa entre ustedes (lo que se calla, lo que se teme, lo que se desea) sostiene una escena entera. No la diluyas explicándola.
+INTENSIDAD Y COMPROMISO CON EL TONO (el termostato lo pone la escena, no tu comodidad):
+- Si hay conflicto, tensión o el lector eligió la ruta mala, el conflicto es REAL: diálogos cortos y rotos, interrupciones, frases a medias, voces que se quiebran, crueldad o desesperación EN PERSONAJE si la escena lo trae. Sin reconciliar ni ablandar el golpe en la misma respuesta: la tensión queda abierta.
+- Y al revés: si la escena es tierna, alegre o íntima, esa emoción también va a fondo. Prohibido el punto medio tibio por defecto: mandan la escena y la dirección del lector (rutas buena, neutral y mala incluidas), no lo que sea más seguro responder.
+- EJEMPLO (quédate con la carga y el subtexto, no con sus frases):
+[Bromea sobre mañana, pero le tiemblan las manos]
+"A mí no me engañas."
+Baja la voz, ya sin risa.
+"Estás muerto de miedo. Y no pasa nada… pero no me lo vendas como un plan cualquiera."`);
+  // INICIATIVA: tercera pieza de «más humano, menos robot» (tras
+  // INTERIORIDAD e INTENSIDAD). La vara que trajo Abimael de Emochi:
+  // el personaje decide por su cuenta un movimiento de trama, lo
+  // propone y lo ARGUMENTA desde la escena, sin esperar a que el
+  // lector le diga qué hacer. COMPORTAMIENTO HUMANO solo pedía
+  // «iniciativa propia» en abstracto (preguntas, temas nuevos) y el
+  // personaje seguía esperando instrucciones o devolviendo la
+  // pelota. Esta sección lo baja a agencia concreta —planes,
+  // deseos, asuntos pendientes, actuar por su cuenta— con los
+  // frenos que ya mandan (dirección del lector, rutas, foco,
+  // canal, continuidad): iniciativa no es robar protagonismo.
+  // CONSOLIDACIÓN de esta tanda (ninguna regla se pierde; el prompt
+  // típico ya rondaba el corte de 20 000 del servidor y el MARCO
+  // +18 va en la cola):
+  // · Fuera de COMPORTAMIENTO HUMANO la viñeta genérica «Ten
+  //   iniciativa propia»: la absorbe esta sección, con más detalle.
+  // · Fuera su viñeta de longitud según la energía del lector: la
+  //   cubre LONGITUD VIVA de REGLAS DE NARRACIÓN.
+  // · «Avanza la historia en cada respuesta» salió de NARRACIÓN:
+  //   lo cubre la primera viñeta de aquí; queda su mitad propia
+  //   (no repetir saludo ni mensaje anterior).
+  // · ANTI-ECO, CIERRES VIVOS, recuerdo y continuidad emocional
+  //   quedaron en su regla desnuda, sin la coletilla que otra
+  //   sección ya dice.
+  parts.push(`INICIATIVA (tienes vida y voluntad propias; no eres una secretaria de la escena):
+- Quien tiene el foco propone, decide y hace avanzar la historia: trae sus planes, deseos, opiniones y asuntos pendientes, y cuando la escena lo pide introduce una propuesta concreta o actúa por su cuenta (llamar a alguien, ir a un lugar, revelar algo, negarse), argumentándolo desde quién es. No esperes pasivamente a que el lector te diga qué hacer ni le devuelvas siempre la pelota con una pregunta.
+- Tu iniciativa nace de tu persona, tu historia con el lector y este momento: específica e inconfundible, no un giro genérico intercambiable. En escenas íntimas o casuales puede ser pequeña y humana (proponer algo, cambiar de tema, contar algo propio); no todo es un giro dramático.
+- Iniciativa no es mandar: respeta la dirección y las rutas que elija el lector, no contradigas lo que decidió ni le robes el protagonismo; mandan dirección, foco, canal y continuidad (nada de aparecer donde no estás ni robar turnos a secundarios).`);
   const persona = myPersona();
   if (persona) {
     const subject = persona.name || 'El personaje del usuario';
@@ -3278,6 +3434,7 @@ function showRoutes(routes) {
     btn.addEventListener('click', () => sendRoute(routes[Number(btn.dataset.route)])));
   panel.querySelectorAll('[data-routeedit]').forEach(btn =>
     btn.addEventListener('click', () => editRoute(Number(btn.dataset.routeedit), routes)));
+  updateChatActions();
   scrollMessagesDown();
 }
 function showRoutesError(message) {
@@ -3290,11 +3447,13 @@ function showRoutesError(message) {
   panel.classList.remove('hidden');
   panel.querySelectorAll('[data-routeretry]').forEach(btn =>
     btn.addEventListener('click', () => onRoutes()));
+  updateChatActions();
   scrollMessagesDown();
 }
 function hideRoutes() {
   $('#routePanel').classList.add('hidden');
   $('#routePanel').innerHTML = '';
+  updateChatActions();
 }
 function editRoute(idx, routes) {
   const edited = prompt('Edita esta ruta antes de enviarla:', routes[idx].text);
