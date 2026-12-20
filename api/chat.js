@@ -353,6 +353,15 @@ export default async function handler(req, res) {
   //     narración (*...*): si el personaje HABLA o se narra algo,
   //     es respuesta en personaje y se devuelve tal cual, aunque
   //     dentro diga «lo siento, pero no puedo seguir fingiendo».
+  // La detección trabaja sobre una copia NORMALIZADA del texto
+  // (apóstrofos y comillas tipográficas → ASCII); el texto que se
+  // devuelve al cliente jamás se toca. Sin normalizar había un
+  // agujero real, medido en vivo contra la API ya desplegada: los
+  // modelos emiten las negativas en inglés con apóstrofo
+  // tipográfico (U+2019) —«I’m sorry, but I can’t help with
+  // that.»— y los patrones, escritos con el apóstrofo ASCII, no
+  // casaban: la negativa se aceptaba como éxito y llegaba al
+  // usuario como un 200.
   const REFUSAL_MAX_CHARS = 160;
   const REFUSAL_PATTERNS = [
     /^lo\s+siento[,.\s]+(pero\s+)?no\s+puedo/i,
@@ -366,9 +375,17 @@ export default async function handler(req, res) {
     /^i\s+(can'?t|cannot)\s+help\s+with/i
   ];
   const isBareRefusal = (t) => {
-    const s = String(t || '').trim();
-    if (!s || s.length > REFUSAL_MAX_CHARS) return false;
-    if (/["“”«»*]/.test(s)) return false; // diálogo o narración: es el personaje
+    const raw = String(t || '').trim();
+    if (!raw || raw.length > REFUSAL_MAX_CHARS) return false;
+    // Copia solo para detectar: ‘ ’ → ' y “ ” → ".
+    const s = raw.replace(/[‘’]/g, "'").replace(/[“”]/g, '"');
+    // ¿Comillas de diálogo o narración? Ojo con la comilla simple:
+    // la ' de una contracción (I'm, can't) va ENTRE letras y no es
+    // comilla; solo cuenta como comilla la ' que no está entre dos
+    // letras (apertura o cierre de una cita). Por eso el chequeo se
+    // hace sobre una copia sin apóstrofos de contracción.
+    const sinContracciones = s.replace(/(\p{L})'(?=\p{L})/gu, '$1');
+    if (/["«»*']/.test(sinContracciones)) return false; // diálogo o narración: es el personaje
     return REFUSAL_PATTERNS.some(re => re.test(s));
   };
 
