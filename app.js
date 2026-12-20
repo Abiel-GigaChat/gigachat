@@ -1689,19 +1689,83 @@ async function onContinue() {
   });
 }
 
+// ---------- Rutas a elegir: buena / neutral / mala ----------
+// Las 3 rutas siempre son, en este orden: buena (giro positivo),
+// neutral (la historia sigue sin giro fuerte) y mala (giro negativo).
+// Cada ruta viaja como { type, text }: el tipo etiqueta la tarjeta y,
+// al elegirla, marca el TONO de la continuación.
+const ROUTE_TYPE_IDS = ['buena', 'neutral', 'mala'];
+const ROUTE_TYPE_LABELS = { buena: 'Ruta buena', neutral: 'Ruta neutral', mala: 'Ruta mala' };
+function routeTypeLabel(type) { return ROUTE_TYPE_LABELS[type] || 'Ruta neutral'; }
+
+// La tarea que se le encarga al modelo en modo rutas. El servidor
+// añade además su propio contrato de formato al final del sistema;
+// esta instrucción pone la tarea y el orden buena/neutral/mala.
+const ROUTES_INSTRUCTION = `TAREA ESPECIAL — RUTAS A ELEGIR: no continúes la historia ni narres nada. Propón exactamente 3 rutas breves de cómo podría seguir la escena, escritas como la acción que haría el lector, en primera persona, de una o dos frases cada una y concretas para ESTA escena (nada de frases genéricas). En este orden exacto:
+1. RUTA BUENA: un giro positivo para el lector y la relación (algo sale bien, hay alivio, cercanía o esperanza).
+2. RUTA NEUTRAL: la historia sigue sin un giro fuerte; un avance cotidiano, de transición.
+3. RUTA MALA: un giro negativo (un conflicto, un problema, una tensión o una consecuencia desfavorable).
+FORMATO OBLIGATORIO: escribe cada ruta en su propio bloque, empezando por su etiqueta sola en una línea: [RUTA_BUENA], [RUTA_NEUTRAL] o [RUTA_MALA]. Sin ningún texto antes de la primera etiqueta ni después de la última ruta, sin numeración y sin explicaciones.`;
+
+// Normaliza lo que devuelva el servidor a [{ type, text }] con los
+// tipos en orden. Acepta objetos { type, text } y, por si acaso,
+// textos sueltos (se les asigna el tipo por posición). Si el tipo
+// declarado es válido y no está repetido, manda sobre la posición.
+function normalizeRoutes(input) {
+  const items = (Array.isArray(input) ? input : [])
+    .map(item => {
+      const text = (typeof item === 'string' ? item : (item?.text ?? item?.texto ?? '')).toString().trim();
+      const declared = (item && typeof item === 'object')
+        ? String(item.type || item.tipo || '').toLowerCase() : '';
+      return text ? { text, declared } : null;
+    })
+    .filter(Boolean)
+    .slice(0, 3);
+  const byType = {};
+  const claimed = new Set();
+  for (const it of items) {
+    if (ROUTE_TYPE_IDS.includes(it.declared) && !byType[it.declared]) {
+      byType[it.declared] = it.text;
+      claimed.add(it.text);
+    }
+  }
+  const pool = items.map(it => it.text).filter(t => !claimed.has(t));
+  const out = [];
+  for (const type of ROUTE_TYPE_IDS) {
+    const text = byType[type] || pool.shift();
+    if (text) out.push({ type, text });
+  }
+  return out;
+}
+
+// La dirección explícita que acompaña a la ruta elegida: la
+// continuación debe seguir ESA ruta y su TONO (buena/neutral/mala),
+// igual que las instrucciones OOC son dirección y no escena.
+function routeDirection(route) {
+  const tones = {
+    buena: 'Es la RUTA BUENA: un giro POSITIVO para el lector y la relación. Desarrolla ese giro favorable con naturalidad, que se note que algo sale bien: no lo frenes ni lo conviertas en problema.',
+    neutral: 'Es la RUTA NEUTRAL: la escena sigue su curso cotidiano, SIN un giro fuerte ni un gran conflicto; un avance tranquilo y de transición.',
+    mala: 'Es la RUTA MALA: un giro NEGATIVO. Desarrolla el conflicto, el problema, la tensión o la consecuencia que plantea la ruta, SIN suavizarlo ni resolverlo en esta misma respuesta: deja que el problema pese en la escena.'
+  };
+  return `DIRECCIÓN DE LA HISTORIA (elegida por el lector): el lector eligió seguir la ${routeTypeLabel(route.type)}: «${route.text}». ${tones[route.type] || tones.neutral} Continúa la historia siguiendo ESA ruta y su tono, sin desviarte a otra dirección.`;
+}
+
 async function onRoutes() {
   if (state.busy || !state.currentChat) return;
+  hideRoutes();
   setBusy(true, 'Pensando rutas para la historia');
   try {
-    const data = await callAi({
-      mode: 'routes',
-      extraInstruction: 'TAREA ESPECIAL: no continúes la historia. Propón exactamente 3 rutas breves y distintas de cómo podría seguir la escena (una o dos frases cada una, escritas como la acción que haría el lector, en primera persona). Devuelve SOLO las 3 rutas, una por línea, sin numerar, sin explicaciones.'
-    });
-    const routes = (data.routes || []).filter(Boolean).slice(0, 3);
-    if (!routes.length) { toast('No se pudieron generar rutas. Inténtalo otra vez.'); return; }
+    const data = await callAi({ mode: 'routes', extraInstruction: ROUTES_INSTRUCTION });
+    const routes = normalizeRoutes(data && data.routes);
+    if (routes.length !== 3) {
+      // Nunca se pintan 1 o 2 rutas como si estuviera bien: aviso en
+      // el propio panel, con botón para reintentar.
+      showRoutesError('La IA no devolvió las 3 rutas completas. Puedes intentarlo otra vez.');
+      return;
+    }
     showRoutes(routes);
   } catch (err) {
-    toast(err.message || 'No se pudieron generar las rutas.', 4200);
+    showRoutesError(err.message || 'No se pudieron generar las rutas.');
   } finally {
     setBusy(false);
   }
@@ -1710,8 +1774,11 @@ async function onRoutes() {
 function showRoutes(routes) {
   const panel = $('#routePanel');
   panel.innerHTML = routes.map((r, i) => `
-    <div class="route-option">
-      <button class="route-send" data-route="${i}" type="button">${esc(r)}</button>
+    <div class="route-option route-${r.type}">
+      <button class="route-send" data-route="${i}" type="button">
+        <span class="route-tag">${routeTypeLabel(r.type)}</span>
+        <span class="route-text">${esc(r.text)}</span>
+      </button>
       <button class="route-edit" data-routeedit="${i}" type="button" title="Editar esta ruta antes de enviarla">✎</button>
     </div>`).join('');
   panel.classList.remove('hidden');
@@ -1721,25 +1788,41 @@ function showRoutes(routes) {
     btn.addEventListener('click', () => editRoute(Number(btn.dataset.routeedit), routes)));
   scrollMessagesDown();
 }
+function showRoutesError(message) {
+  const panel = $('#routePanel');
+  panel.innerHTML = `
+    <div class="route-error">
+      <p>${esc(message || 'No se pudieron generar las rutas.')}</p>
+      <button class="btn" data-routeretry type="button">Reintentar</button>
+    </div>`;
+  panel.classList.remove('hidden');
+  panel.querySelectorAll('[data-routeretry]').forEach(btn =>
+    btn.addEventListener('click', () => onRoutes()));
+  scrollMessagesDown();
+}
 function hideRoutes() {
   $('#routePanel').classList.add('hidden');
   $('#routePanel').innerHTML = '';
 }
 function editRoute(idx, routes) {
-  const edited = prompt('Edita esta ruta antes de enviarla:', routes[idx]);
+  const edited = prompt('Edita esta ruta antes de enviarla:', routes[idx].text);
   if (edited === null) return;
   const text = edited.trim();
   if (!text) return;
-  routes[idx] = text;
+  // Se edita el texto; el tipo (buena/neutral/mala) se conserva.
+  routes[idx] = { ...routes[idx], text };
   showRoutes(routes);
 }
-async function sendRoute(text) {
+async function sendRoute(route) {
   if (state.busy || !state.currentChat) return;
   hideRoutes();
-  const msg = await dbAddMessage(state.currentChat, 'user', text);
+  // La ruta elegida se guarda como mensaje del lector (su acción, tal
+  // cual o editada) y la continuación recibe además la dirección
+  // explícita con su tipo y tono, para que la historia siga ESA ruta.
+  const msg = await dbAddMessage(state.currentChat, 'user', route.text);
   state.messages.push(msg);
   renderMessages(); scrollMessagesDown();
-  await generateReply();
+  await generateReply({ extraInstruction: routeDirection(route) });
 }
 
 // =====================================================================
