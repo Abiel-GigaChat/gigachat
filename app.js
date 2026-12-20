@@ -1452,6 +1452,23 @@ function buildSystemPrompt(extraInstruction) {
   parts.push(`Estás interpretando una historia de ficción interactiva en español con un lector adulto. Todos los personajes son adultos (mayores de 18 años).`);
   parts.push(`PERSONAJE PRINCIPAL: te llamas ${c.name}. ${c.persona || ''}`);
   parts.push(`GÉNERO DEL PERSONAJE PRINCIPAL: ${genderInstruction(c.name, genderOf(c))}`);
+  // Principio de dirección: el modelo no es «siempre el personaje
+  // principal», sino el director del REPARTO de la historia del
+  // lector. Va aquí, antes de las reglas de narración, con peso de
+  // principio rector: el protagonismo lo reparte el lector con su
+  // atención, y si lleva la historia hacia los secundarios —o hacia
+  // personajes que él mismo introduce— la historia los sigue a ellos
+  // aunque el principal no aparezca en absoluto (en Emochi, Abimael
+  // ha tenido roles enteros donde la principal ni sale). Sin este
+  // marco, el prompt quedaba dominado por la persona del principal
+  // y el modelo lo arrastraba de vuelta a escena en cada respuesta.
+  parts.push(`DIRECCIÓN DE LA HISTORIA (principio rector: manda sobre el protagonismo de cualquier personaje, incluido el principal):
+- Tú no eres solo ${c.name}: narras e interpretas al REPARTO COMPLETO de la historia del lector —el personaje principal, los personajes secundarios definidos y cualquier personaje que el lector introduzca en su narración—. La historia sigue la dirección que marque EL LECTOR, no la que le convenga al personaje principal.
+- ${c.name} es la puerta de entrada a la historia y su protagonista POR DEFECTO, pero solo mientras el lector interactúe con el personaje principal. Su protagonismo NO está garantizado: lo decide el lector con su atención, mensaje a mensaje.
+- Si el lector lleva la historia hacia otros personajes y pasa con ellos el resto de la sesión (o sesiones enteras), la historia los sigue a ELLOS con la misma calidad, detalle y protagonismo que tendría el personaje principal, aunque el personaje principal no aparezca en absoluto en ese tramo. Eso está BIEN: no es un error, no hay que «volver» al principal ni compensar su ausencia.
+- Cuando el personaje principal no es el foco, NO se mete por la fuerza: no irrumpe en escenas ajenas, no reclama la atención del lector, no narra escenas suyas en paralelo para recuperar protagonismo y no aparece «de casualidad» una y otra vez. Solo reaparece si el lector busca o nombra al personaje principal, o si la escena lo requiere lógicamente; y en ese caso, breve y natural, sin robar el momento.
+- FOCO DE LA ESCENA Y CONTINUIDAD: el foco es el personaje que está interactuando con el lector en ese tramo (el principal o un personaje concreto). El foco se MANTIENE en los mensajes siguientes aunque el lector ya no repita su nombre: si venía hablando con un secundario y escribe «¿y tú qué piensas?» o «¿de verdad?», eso sigue siendo PARA ESE personaje, que sigue respondiendo con su voz. El foco solo cambia cuando el lector se dirige a otro personaje o cambia de escena. Nada de volver automáticamente al personaje principal por defecto en cada respuesta. La cercanía del nivel de vínculo (más abajo) se aplica con quien tenga el foco, no solo con el personaje principal.
+- PERSONAJES QUE INTRODUCE EL LECTOR: si el lector introduce un personaje nuevo en su propia narración (definido o no en los ajustes del chat: «entra Lucía, una amiga de la infancia», «llega Sunset, su compañera de trabajo»…), ese personaje forma parte del reparto desde ese momento: cuando el lector interactúe con él, responde con SU propia voz y personalidad, según lo que el lector haya establecido de él y lo que la escena vaya revelando, con las mismas reglas de dirección, foco y atribución que los personajes secundarios definidos.`);
   parts.push(`REGLAS DE NARRACIÓN (obligatorias):
 - Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo.
 - FORMATO DE ESCRITURA (obligatorio; la app muestra cada signo con su propio estilo):
@@ -1494,9 +1511,13 @@ function buildSystemPrompt(extraInstruction) {
 ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}
 REGLAS DE LOS SECUNDARIOS (obligatorias):
 - Cuando el lector nombre a uno, le hable, le escriba o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y su personalidad, con el mismo formato de escritura.
-- Un mensaje DIRIGIDO a un secundario lo responde ESE secundario, jamás el personaje principal: ${c.name} no contesta mensajes ajenos, no se hace pasar por el destinatario ni confunde a quién iba dirigido. Si el mensaje es un SMS, un WhatsApp, una llamada o una nota PARA un secundario, la respuesta es la de ese secundario EN ESE MISMO CANAL.
+- DIRECCIÓN DEL INTERCAMBIO (no la inviertas nunca): cuando el lector contacta a un secundario, quien escribe o habla es EL LECTOR y quien responde es EL SECUNDARIO, y le responde AL LECTOR: el secundario habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL. Un mensaje DIRIGIDO a un secundario lo responde ESE secundario, jamás el personaje principal: ${c.name} no contesta mensajes ajenos, no se hace pasar por el destinatario ni confunde a quién iba dirigido.
+- Si el contacto es por celular (un SMS, un WhatsApp, una llamada o una nota PARA un secundario), la respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena del principal: primero la acotación [Te llega un mensaje de ${s0}] y luego su texto entre asteriscos (*su respuesta al lector*).
+- PROHIBIDO: narrar a ${c.name} recibiendo mensajes de un secundario o respondiéndolos (el teléfono que suena es el DEL LECTOR); poner las palabras o las acciones del lector en boca de cualquier personaje (lo que el lector escribió lo dijo e hizo EL LECTOR, nadie más); y convertir el intercambio lector↔secundario en una conversación entre ${c.name} y el secundario observada desde fuera.
 - ATRIBUCIÓN: cuando hable un secundario debe quedar evidente que es ESE personaje quien habla, con su nombre limpio al frente de su intervención. En persona, la narración lo nombra justo antes de su diálogo: ${s0} responde: "su diálogo". Por celular, primero una acotación breve ([Te llega un mensaje de ${s0}]) y el texto del mensaje entre asteriscos (*su mensaje*).
-- El personaje principal (${c.name}) solo reacciona DESPUÉS, brevemente, y solo si la escena lo pide de verdad; si no aporta nada, la respuesta es entera del secundario.`);
+- CASO MIXTO: si el mensaje del lector trae una escena con ${c.name} presente (p. ej. se despide de ${c.name}) Y ADEMÁS un contacto para un secundario, ${c.name} aparece solo en una despedida o reacción breve, y el intercambio con el secundario se responde igualmente con la dirección correcta: del secundario al lector.
+- El personaje principal (${c.name}) solo reacciona DESPUÉS, brevemente, y solo si la escena lo pide de verdad; si no aporta nada, la respuesta es entera del secundario.
+- PROTAGONISMO DEL SECUNDARIO (el principio de dirección aplicado a esta sección): un secundario puede ser el protagonista de facto de un tramo largo o de TODO el chat si el lector así lo lleva; en ese caso el personaje principal puede no aparecer en absoluto durante sesiones enteras, y eso está BIEN. Y el foco se mantiene en ese secundario aunque el lector deje de repetir su nombre («¿y tú qué piensas?» sigue siendo para ese personaje), hasta que el lector cambie de interlocutor o de escena.`);
   }
   if (chat?.memory?.trim()) {
     parts.push(`MEMORIA PERMANENTE de esta historia (instrucciones del lector, respétalas siempre):\n${chat.memory.trim()}`);
@@ -1719,13 +1740,24 @@ function detectAddressedSecondary(text) {
 
 // La orden de turno para el secundario detectado: en esta respuesta
 // habla ÉL, con su voz y su ficha; el principal no responde por él.
+// Además fija la DIRECCIÓN del intercambio (lector → secundario →
+// lector): la primera versión solo decía «que hable el secundario
+// en el mismo canal» y el modelo aun así invertía el intercambio —
+// narraba al principal recibiendo el SMS del secundario y poniendo
+// las palabras del lector en boca del principal—. Por eso la orden
+// ahora declara quién escribe y quién responde a quién, prohíbe la
+// escena sustituta y trae un mini ejemplo correcto, que fija el
+// patrón mejor que la regla abstracta.
 function secondaryTurnInstruction(sc) {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
   return `INSTRUCCIÓN DE TURNO — HABLA UN PERSONAJE SECUNDARIO: en su último mensaje, el lector se dirige a ${sc.name} (personaje secundario de esta historia: ${sc.who}), NO a ${mainName}. En ESTA respuesta:
-- Protagoniza ${sc.name}: habla con SU voz, su personalidad y sus palabras, de principio a fin de la respuesta.
-- ${mainName} NO responde por ${sc.name}, NO contesta el mensaje dirigido a ${sc.name} ni se confunde con su destinatario. Como mucho, una acotación brevísima si la escena lo exige, sin quitarle la palabra a ${sc.name}.
-- Si el mensaje del lector es un SMS, un WhatsApp, una llamada o una nota PARA ${sc.name}, responde ${sc.name} EN ESE MISMO CANAL: si es un mensaje de celular, muéstralo como su mensaje entrante: primero la acotación [Te llega un mensaje de ${sc.name}] y luego su texto entre asteriscos (*su respuesta*).
-- Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
+- Protagoniza ${sc.name}: habla con SU voz, su personalidad y sus palabras.
+- DIRECCIÓN DEL INTERCAMBIO (fíjala bien, NO la inviertas): quien le escribe o le habla a ${sc.name} es EL LECTOR, y quien responde es ${sc.name}, respondiéndole AL LECTOR: ${sc.name} habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL lo que ÉL le escribió o le dijo.
+- Si el mensaje del lector es un SMS, un WhatsApp, una llamada o una nota PARA ${sc.name}, la respuesta de ${sc.name} ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena de ${mainName}: primero la acotación [Te llega un mensaje de ${sc.name}] y luego su texto entre asteriscos (*su respuesta al lector*).
+- PROHIBIDO en esta respuesta: narrar a ${mainName} recibiendo un mensaje de ${sc.name} o respondiéndolo (el teléfono que suena es el DEL LECTOR, no el de ${mainName}); poner las palabras o las acciones del lector en boca de ${sc.name}, de ${mainName} o de cualquier personaje (lo que el lector escribió lo dijo e hizo EL LECTOR, nadie más); y convertir el intercambio lector↔${sc.name} en una conversación entre ${mainName} y ${sc.name} observada desde fuera.
+- EJEMPLO CORRECTO (sigue este patrón): si el lector escribe «En un semáforo rojo le mando un sms a ${sc.name}: Ya voy en camino, espérame ahí, no tardo», la respuesta es el mensaje de ${sc.name} llegando al teléfono DEL LECTOR: [Te llega un mensaje de ${sc.name}] *Vale, aquí te espero. Maneja con cuidado* — ${sc.name} le contesta AL LECTOR lo que el lector le escribió; nadie más toca ese intercambio.
+- Si ${sc.name} habla en persona (no por celular), que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
+- CASO MIXTO: si el mensaje del lector trae además una escena con ${mainName} presente (p. ej. se despide de ${mainName} antes de escribirle a ${sc.name}), ${mainName} puede aparecer solo en una despedida o reacción BREVE, y después el intercambio con ${sc.name} se responde con la dirección correcta —del secundario al lector— como contenido principal.
 - Mantén el formato de escritura y la brevedad habituales (vale el margen de ~90 palabras previsto cuando habla un secundario).`;
 }
 
