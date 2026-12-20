@@ -55,6 +55,23 @@ const MAX_SYSTEM_CHARS = 9000; // el prompt trae narración, humanidad, vínculo
 const MAX_TOKENS_REPLY = 800;
 const MAX_TOKENS_ROUTES = 900;
 
+// Contrato de salida del modo rutas: exactamente 3 rutas (buena,
+// neutral y mala, en ese orden), cada una en su propio bloque con su
+// etiqueta. Se añade al FINAL del prompt del sistema solo en modo
+// rutas: queda como la instrucción más cercana a la generación y es
+// la que debe mandar cuando el modelo duda entre continuar la
+// historia (lo que ordena el resto del prompt) y proponer rutas (lo
+// que se le pide aquí). El parseo (parseRoutes, abajo) es tolerante
+// con las variaciones, pero este es el formato que se exige.
+const ROUTES_CONTRACT = `FORMATO OBLIGATORIO DE ESTA RESPUESTA (tarea de rutas): NO continúes la historia. Responde ÚNICAMENTE con 3 bloques, en este orden exacto, cada uno empezando con su etiqueta sola en una línea:
+[RUTA_BUENA]
+<una o dos frases en primera persona con la acción que haría el lector: un giro POSITIVO para él y para la relación>
+[RUTA_NEUTRAL]
+<una o dos frases en primera persona con la acción que haría el lector: la historia sigue su curso, sin un giro fuerte>
+[RUTA_MALA]
+<una o dos frases en primera persona con la acción que haría el lector: un giro NEGATIVO, un conflicto, un problema, una tensión o una consecuencia>
+Las 3 rutas deben ser direcciones concretas para la escena actual, no frases genéricas. Sin saludos, sin explicaciones y sin ningún texto antes de [RUTA_BUENA] ni después de la última ruta.`;
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     res.status(405).json({ error: 'Método no permitido. Usa POST.' });
@@ -95,8 +112,14 @@ export default async function handler(req, res) {
   const baseUrl = (process.env.AI_BASE_URL || DEFAULT_BASE_URL).replace(/\/+$/, '');
   const model = process.env.AI_MODEL || DEFAULT_MODEL;
 
+  // En modo rutas, el contrato de formato va pegado al final del
+  // sistema (después del recorte defensivo: es corto y es la pieza
+  // que no puede faltar nunca en este modo).
+  const systemContent = mode === 'routes'
+    ? (system ? system + '\n\n' + ROUTES_CONTRACT : ROUTES_CONTRACT)
+    : system;
   let fullMessages = [
-    ...(system ? [{ role: 'system', content: system }] : []),
+    ...(systemContent ? [{ role: 'system', content: systemContent }] : []),
     ...messages
   ];
   // Red de seguridad: si el conjunto recibido es muy largo, se reenvía
@@ -258,8 +281,11 @@ export default async function handler(req, res) {
     res.status(502).json({ error: 'La IA no pudo responder esta vez. Inténtalo de nuevo en un momento.' });
   };
 
-  // ¿El texto sirve? En modo rutas además debe producir al menos una ruta.
-  const usable = (t) => !!t && (mode !== 'routes' || parseRoutes(t).length > 0);
+  // ¿El texto sirve? En modo rutas debe producir LAS 3 rutas: una
+  // respuesta con 1 o 2 no sirve (antes bastaba con 1 y ese era el
+  // fallo: el modelo fundía las opciones en un solo párrafo, el
+  // parseo por líneas devolvía una sola «ruta» y nadie reintentaba).
+  const usable = (t) => !!t && (mode !== 'routes' || parseRoutes(t).length >= 3);
 
   // Flujo completo contra un proveedor: la llamada, un reintento corto
   // si hay límite por minuto y un reintento si la respuesta vino vacía
@@ -279,10 +305,17 @@ export default async function handler(req, res) {
     if (!usable(text)) {
       // Los modelos de razonamiento a veces gastan todo el presupuesto de
       // tokens pensando y devuelven el contenido vacío: un reintento suele
-      // bastar. Nunca se devuelve un 200 vacío al cliente.
+      // bastar. Nunca se devuelve un 200 vacío al cliente. En modo rutas
+      // este es EL reintento de generación (uno solo): si el primer
+      // intento trajo menos de 3 rutas, se pide otra vez y nos quedamos
+      // con el intento que más rutas completas produzca.
       const r2 = await attempt(provider);
       if (r2.detail) return { errorResult: r2 };
-      if (r2.text) text = r2.text;
+      if (mode === 'routes') {
+        if (parseRoutes(r2.text).length > parseRoutes(text).length) text = r2.text;
+      } else if (r2.text) {
+        text = r2.text;
+      }
     }
     return { text: text || '' };
   };
@@ -330,8 +363,11 @@ export default async function handler(req, res) {
 
     if (mode === 'routes') {
       const routes = parseRoutes(text);
-      if (!routes.length) {
-        res.status(502).json({ error: 'La IA no pudo generar rutas esta vez. Inténtalo de nuevo.' });
+      if (routes.length < 3) {
+        // Ni con el reintento salieron las 3: error claro y el cliente
+        // muestra el aviso con su botón de reintentar. Nunca se
+        // devuelve una lista parcial como si estuviera bien.
+        res.status(502).json({ error: 'La IA no pudo generar las 3 rutas esta vez. Inténtalo de nuevo.' });
         return;
       }
       res.status(200).json({ routes, raw: text });
@@ -343,18 +379,159 @@ export default async function handler(req, res) {
   }
 }
 
-// Las rutas llegan como líneas; se aceptan listas numeradas, con guiones o JSON.
-function parseRoutes(text) {
-  try {
-    const parsed = JSON.parse(text);
-    if (Array.isArray(parsed)) {
-      return parsed.filter(r => typeof r === 'string' && r.trim()).map(r => r.trim()).slice(0, 3);
-    }
-  } catch { /* no era JSON, seguimos con líneas */ }
+// ---------- Rutas a elegir: tipos y parseo ----------
+// Las 3 rutas siempre son, en este orden: buena, neutral y mala.
+// parseRoutes devuelve [{ type: 'buena'|'neutral'|'mala', text }]
+// ordenadas así. El contrato que se le pide al modelo usa las
+// etiquetas [RUTA_BUENA] / [RUTA_NEUTRAL] / [RUTA_MALA], pero el
+// parseo es tolerante a propósito, porque el modelo no siempre
+// obedece el formato: acepta etiquetas con o sin corchetes y con
+// decoración markdown, etiquetas en línea con el texto («Ruta
+// buena: ...»), listas numeradas o con viñetas (también numeración
+// en línea dentro de un solo párrafo), JSON y comillas alrededor.
+const ROUTE_TYPE_IDS = ['buena', 'neutral', 'mala'];
+const ROUTE_NUMBER_TO_TYPE = { '1': 'buena', '2': 'neutral', '3': 'mala' };
 
-  return text
+function routeLabelType(word) {
+  const w = String(word || '').trim().toLowerCase();
+  if (ROUTE_TYPE_IDS.includes(w)) return w;
+  return ROUTE_NUMBER_TO_TYPE[w] || null;
+}
+
+function cleanRouteText(s) {
+  return String(s || '')
+    .replace(/\*\*|__/g, '')        // negritas markdown sueltas
+    .replace(/\s+/g, ' ')           // saltos de línea y espacios extra
+    .replace(/^["“”'«»\s]+/, '')    // comillas de apertura pegadas
+    .replace(/["“”«»\s]+$/, '')     // comillas de cierre pegadas
+    .trim();
+}
+
+// Segmentos { label, text } a partir de las etiquetas RUTA...: la
+// etiqueta puede ir sola en su línea o abrir el texto en la misma
+// línea («Ruta buena: ...»). Lo que haya antes de la primera
+// etiqueta (saludos, «aquí tienes...») se descarta. Si ninguna
+// etiqueta está al principio de una línea, se aceptan las etiquetas
+// en línea con dos puntos dentro de un solo párrafo.
+function routeSegmentsByLabel(text) {
+  const raw = String(text || '');
+  // Ojo: el separador entre RUTA y la etiqueta puede ser espacio o
+  // guión bajo (el formato del contrato es RUTA_BUENA) y tras la
+  // etiqueta NO sirve \b, porque «_» también es carácter de palabra.
+  const markerLine = /^[ \t]*(?:#{1,6}[ \t]*)?(?:\*\*|__)?[ \t]*\[?[ \t]*RUTA[\s_\-]*(?:N[º°.]?[\s_\-]*)?(BUENA|NEUTRAL|MALA|1|2|3)(?![a-záéíóúüñ])[ \t]*(?:\*\*|__)?[ \t]*\]?[ \t]*[:.\-–—]?[ \t]*(.*)$/i;
+  const segments = [];
+  let current = null;
+  for (const line of raw.split('\n')) {
+    const m = line.match(markerLine);
+    if (m) {
+      current = { label: routeLabelType(m[1]), parts: [m[2] || ''] };
+      segments.push(current);
+    } else if (current) {
+      current.parts.push(line);
+    }
+  }
+  if (segments.length) {
+    return segments.map(s => ({ label: s.label, text: s.parts.join(' ') }));
+  }
+  const inline = /(?:\*\*|__)?\s*\[?\s*RUTA[\s_\-]*(?:N[º°.]?[\s_\-]*)?(BUENA|NEUTRAL|MALA|1|2|3)(?![a-záéíóúüñ])\s*(?:\*\*|__)?\s*\]?\s*:\s*/gi;
+  const matches = [...raw.matchAll(inline)];
+  return matches.map((m, i) => ({
+    label: routeLabelType(m[1]),
+    text: raw.slice(m.index + m[0].length, i + 1 < matches.length ? matches[i + 1].index : undefined)
+  }));
+}
+
+// Segmentos sin etiqueta: una ruta por línea (lista numerada, con
+// viñetas o párrafos sueltos). Se descartan las líneas de relleno
+// (encabezados tipo «Aquí tienes las rutas:») y las demasiado cortas.
+function routeSegmentsByLines(text) {
+  return String(text || '')
     .split('\n')
-    .map(l => l.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, '').trim())
+    .map(l => l.replace(/^[ \t]*(?:[-*•·]|\d+[.)])[ \t]*/, '').trim())
+    .filter(l => !/^\[?\s*RUTA[\s_\-]*(BUENA|NEUTRAL|MALA|\d)\s*\]?$/i.test(l.replace(/\*\*|__/g, '').trim()))
     .filter(l => l.length >= 8)
-    .slice(0, 3);
+    .filter(l => !(l.endsWith(':') && l.length < 80))
+    .filter(l => !/^(aquí tienes|claro[,!.]?|por supuesto|estas son|espero que)/i.test(l))
+    .map(l => ({ label: null, text: l }));
+}
+
+// Último recurso: un solo párrafo con la numeración en línea
+// («1. ... 2. ... 3. ...»), que es como el modelo fundía antes las
+// tres rutas en un único bloque.
+function routeSegmentsInlineNumbered(text) {
+  const flat = String(text || '').replace(/\s+/g, ' ');
+  const matches = [...flat.matchAll(/(?:^|\s)(\d)\s*[.)]\s+/g)]
+    .filter(m => ROUTE_NUMBER_TO_TYPE[m[1]]);
+  if (matches.length < 2 || matches[0][1] !== '1') return [];
+  return matches.map((m, i) => ({
+    label: routeLabelType(m[1]),
+    text: flat.slice(m.index + m[0].length, i + 1 < matches.length ? matches[i + 1].index : undefined)
+  }));
+}
+
+// Asigna los tipos buena/neutral/mala: primero mandan las etiquetas
+// que traiga cada segmento; los que no traen ocupan, en orden, los
+// tipos que queden libres. Descarta textos cortísimos y duplicados.
+function assignRouteTypes(segments) {
+  const clean = [];
+  const seen = new Set();
+  for (const s of segments || []) {
+    const text = cleanRouteText(s && s.text);
+    if (text.length < 8 || seen.has(text)) continue;
+    seen.add(text);
+    clean.push({ label: (s && s.label) || null, text });
+  }
+  const byType = {};
+  const claimed = new Set();
+  for (const s of clean) {
+    if (s.label && !byType[s.label]) {
+      byType[s.label] = s.text;
+      claimed.add(s.text);
+    }
+  }
+  const pool = clean.map(s => s.text).filter(t => !claimed.has(t));
+  const out = [];
+  for (const type of ROUTE_TYPE_IDS) {
+    const text = byType[type] || pool.shift();
+    if (text) out.push({ type, text });
+  }
+  return out;
+}
+
+function parseRoutes(text) {
+  const raw = String(text || '');
+  if (!raw.trim()) return [];
+  // 1) JSON: un array de textos u objetos, o un objeto con .routes.
+  try {
+    const parsed = JSON.parse(raw);
+    const arr = Array.isArray(parsed) ? parsed
+      : (parsed && Array.isArray(parsed.routes) ? parsed.routes : null);
+    if (arr) {
+      const segments = arr.map(item => {
+        if (typeof item === 'string') return { label: null, text: item };
+        if (item && typeof item === 'object') {
+          return {
+            label: routeLabelType(item.type || item.tipo || item.label),
+            text: item.text || item.texto || item.route || item.ruta || ''
+          };
+        }
+        return null;
+      }).filter(Boolean);
+      const out = assignRouteTypes(segments);
+      if (out.length) return out;
+    }
+  } catch { /* no era JSON, seguimos con las etiquetas */ }
+  // 2) Etiquetas RUTA... (el formato del contrato).
+  const byLabel = assignRouteTypes(routeSegmentsByLabel(raw));
+  if (byLabel.length >= 3) return byLabel;
+  // 3) Una ruta por línea.
+  const byLines = assignRouteTypes(routeSegmentsByLines(raw));
+  if (byLines.length >= 3) return byLines;
+  // 4) Numeración en línea dentro de un solo bloque.
+  const inlineNum = assignRouteTypes(routeSegmentsInlineNumbered(raw));
+  if (inlineNum.length >= 3) return inlineNum;
+  // Nada produjo las 3: se devuelve lo mejor que haya y el llamador
+  // decide (en modo rutas: reintento ya hecho → error, nunca una
+  // lista parcial disfrazada de buena).
+  return [byLabel, byLines, inlineNum].sort((a, b) => b.length - a.length)[0];
 }
