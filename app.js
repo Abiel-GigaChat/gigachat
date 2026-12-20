@@ -1555,14 +1555,33 @@ function historyForApi(excludeLastAssistant = false) {
   return msgs.slice(-8);
 }
 
-async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssistant = false } = {}) {
+async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssistant = false, tailInstruction = '', appendMessages = [] } = {}) {
+  const messages = historyForApi(excludeLastAssistant);
+  // Mensajes extra al final del historial (p. ej. el intento fallido
+  // que el guardián de secundarios descarta: viaja como último
+  // mensaje del asistente para que la corrección pueda nombrarlo).
+  for (const m of appendMessages) {
+    if (m && (m.role === 'user' || m.role === 'assistant') && typeof m.content === 'string' && m.content.trim()) {
+      messages.push({ role: m.role, content: m.content });
+    }
+  }
   const res = await fetch('/api/chat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       mode,
       system: buildSystemPrompt(extraInstruction),
-      messages: historyForApi(excludeLastAssistant)
+      messages,
+      // Dirección de turno en posición de MÁXIMA RECENCIA: viaja como
+      // campo aparte porque el servidor filtra `messages` a roles
+      // user/assistant (un system intercalado por el cliente se
+      // perdería); el servidor la añade como un último mensaje de
+      // sistema, DESPUÉS del historial. Dentro del prompt del sistema
+      // la orden competía contra decenas de mensajes de historial que
+      // enseñan «el principal contesta todo» y contra la persona del
+      // principal; como último mensaje es la instrucción más cercana
+      // a la generación.
+      ...(tailInstruction ? { tailInstruction } : {})
     })
   });
   const data = await res.json().catch(() => null);
@@ -1644,17 +1663,51 @@ function setBusy(busy, label) {
   $('#sendBtn').disabled = busy;
 }
 
-async function generateReply({ replaceLast = false, extraInstruction = '' } = {}) {
+async function generateReply({ replaceLast = false, extraInstruction = '', guard = null } = {}) {
   const chat = state.currentChat;
   const character = state.currentCharacter;
   if (!chat || !character || state.busy) return;
   setBusy(true);
   try {
-    const data = await callAi({ extraInstruction, excludeLastAssistant: replaceLast });
-    const text = cleanReply(data && data.text, character);
+    // Turno dirigido a un secundario (guard): la dirección viaja DOS
+    // veces —como extraInstruction al final del prompt del sistema Y
+    // como tailInstruction, el último mensaje de la petición, tras el
+    // historial—. Pedirlo solo por prompt tocó techo tres veces en
+    // vivo; la posición de máxima recencia es la que el modelo tiene
+    // más presente al generar.
+    const data = await callAi({
+      extraInstruction,
+      tailInstruction: guard ? secondaryTurnInstruction(guard.sc) : '',
+      excludeLastAssistant: replaceLast
+    });
+    let text = cleanReply(data && data.text, character);
     // Respuesta vacía o inválida: se avisa y NO se guarda ninguna burbuja;
     // el mensaje del usuario queda intacto para poder reintentar.
     if (!text) throw new Error('La respuesta llegó vacía. Inténtalo de nuevo.');
+    if (guard) {
+      // GUARDIÁN DE SECUNDARIOS: la respuesta se revisa en local
+      // (secondaryReplyFailures) y, si incumple la dirección del
+      // turno, se descarta y se regenera UNA sola vez: el intento
+      // fallido viaja como último mensaje del asistente y la cola de
+      // la petición es una corrección que nombra el error cometido.
+      // Si la segunda también incumple, se muestra la segunda: nada
+      // de bucles. Todo es silencioso, sin cambios de UI: el lector
+      // solo ve la respuesta final. Y si la regeneración falla (red,
+      // cupo), se conserva el primer intento antes que un error.
+      const failures = secondaryReplyFailures(text, guard.sc, guard.userText);
+      if (failures.length) {
+        try {
+          const data2 = await callAi({
+            extraInstruction,
+            tailInstruction: secondaryCorrectionInstruction(guard.sc, failures),
+            excludeLastAssistant: replaceLast,
+            appendMessages: [{ role: 'assistant', content: text }]
+          });
+          const text2 = cleanReply(data2 && data2.text, character);
+          if (text2) text = text2;
+        } catch { /* regeneración fallida: se muestra el primer intento */ }
+      }
+    }
     if (replaceLast) {
       // Rehacer: la respuesta anterior se conserva como una versión más.
       const last = [...state.messages].reverse().find(m => m.role === 'assistant');
@@ -1699,6 +1752,15 @@ async function generateReply({ replaceLast = false, extraInstruction = '' } = {}
 // extraInstruction —el mismo mecanismo de las instrucciones OOC y
 // de las rutas—, que queda al FINAL del prompt del sistema, donde
 // el modelo más la obedece.
+//
+// Tras TRES robos en vivo pese a reforzar el prompt (dirección con
+// ejemplo, marco de reparto, techo del sistema sin cortar), la
+// estrategia cambió de PEDIR a GARANTIZAR por sistema: la orden
+// viaja además como último mensaje de la petición (tailInstruction,
+// ver callAi) y un guardián local (isChannelTurn,
+// secondaryReplyFailures y secondaryCorrectionInstruction, más
+// abajo) revisa cada respuesta de estos turnos y la regenera una
+// vez si incumple. La detección sigue siendo esta de aquí.
 //
 // Regla de desempate si se nombran varios secundarios: manda el
 // nombre que aparece PRIMERO en el texto; si dos nombres coinciden
@@ -1761,6 +1823,96 @@ function secondaryTurnInstruction(sc) {
 - Mantén el formato de escritura y la brevedad habituales (vale el margen de ~90 palabras previsto cuando habla un secundario).`;
 }
 
+// ---------- Guardián de secundarios: de pedir a garantizar ----------
+// El guardián es la segunda mitad de la garantía (la primera es la
+// cola de máxima recencia en callAi): revisa la respuesta YA
+// generada de un turno dirigido a un secundario y, si incumple, la
+// app la descarta y regenera UNA vez con la corrección. Vive en
+// generateReply y se alimenta de guard = { sc, userText } que pasan
+// onSend y onRedo.
+
+// ¿El mensaje del lector contacta al secundario por un CANAL (SMS,
+// WhatsApp, llamada, nota) en vez de hablarle en persona? Heurística
+// conservadora sobre el texto plegado: marcas inequívocas de canal
+// («sms», «whatsapp», «llamada») o un verbo de envío («le mando»,
+// «le escribo»…) seguido de cerca por lo enviado («mensaje»,
+// «nota», «texto», «llamada»). Hablar DE un mensaje pasado («¿viste
+// el mensaje que te dejé ayer?») no cuenta como canal.
+function isChannelTurn(userText) {
+  const t = foldForMatch(userText);
+  if (/\b(sms|whatsapp|wsp)\b/.test(t)) return true;
+  if (/\b(llamada|llamando)\b/.test(t)) return true;
+  if (/\b(mando|mande|envio|envie|escribo|escribi|dejo|deje|llamo|llame|marco|marque)\b[^.!?\n]{0,50}\b(mensaje|nota|texto|llamada)\b/.test(t)) return true;
+  if (/\bpor (mensaje|sms|whatsapp|telefono|celular|movil)\b/.test(t)) return true;
+  if (/\ba su (telefono|celular|movil)\b/.test(t)) return true;
+  return false;
+}
+
+// Revisa la respuesta de un turno dirigido al secundario `sc`, a
+// partir del mensaje del lector `userText`. Devuelve la lista de
+// incumplimientos ('canal', 'principal', 'ausente'); lista vacía =
+// la respuesta cumple y se muestra tal cual, sin regenerar nada.
+// Heurísticas deliberadamente conservadoras: una respuesta correcta
+// no debe disparar regeneraciones (falsos positivos mínimos).
+function secondaryReplyFailures(text, sc, userText) {
+  const failures = [];
+  const name = foldForMatch((sc?.name || '').trim());
+  if (!name) return failures;
+  const reply = foldForMatch(text);
+  const escName = escapeRegExp(name);
+  const nameRe = new RegExp(`(^|[^\\p{L}\\p{N}])${escName}(?![\\p{L}\\p{N}])`, 'u');
+  // 1) CANAL: si el lector le escribió o llamó al secundario, la
+  //    respuesta debe traer la atribución del canal —el mensaje del
+  //    secundario llegando al teléfono DEL LECTOR, con el formato
+  //    definido en la instrucción de turno ([Te llega un mensaje de
+  //    X] o su equivalente con llamada/sms/whatsapp)—. Sin esa marca,
+  //    el intercambio casi seguro lo absorbió el principal.
+  if (isChannelTurn(userText)) {
+    const attRe = new RegExp(`(te llega|recibes) (un |una )?(mensaje|llamada|sms|whatsapp|texto) de ${escName}`);
+    if (!attRe.test(reply)) failures.push('canal');
+  }
+  // 2) EL PRINCIPAL RECIBE LO AJENO: el nombre del principal como
+  //    sujeto de un verbo de recepción/respuesta telefónica (recibe,
+  //    revisa, contesta, mira…) con un objeto de canal (mensaje,
+  //    móvil, pantalla…) cerca — en cualquier orden («Rosa revisa su
+  //    móvil», «al recibir tu mensaje, Rosa…») —. La ventana entre
+  //    el nombre del principal y el verbo NO puede cruzar el nombre
+  //    del secundario: si entre ambos aparece el secundario, el
+  //    sujeto del verbo es él y no hay robo.
+  const main = state.currentCharacter ? foldForMatch(state.currentCharacter.name) : '';
+  if (main && main !== name) {
+    const escMain = escapeRegExp(main);
+    const verbs = '(recibe|recibir|revisa|revisar|contesta|contestar|responde|responder|mira|mirar|lee|leer|agarra|toma|escucha|escuchar)';
+    const objs = '(mensaje|sms|whatsapp|movil|celular|telefono|pantalla)';
+    const fwd = new RegExp(`${escMain}(?:(?!${escName})[^.!?\\n]){0,60}?${verbs} [^.!?\\n]{0,40}?${objs}`, 'u');
+    const back = new RegExp(`${verbs} (tu|el|un|este|ese) ${objs}(?:(?!${escName})[^.!?\\n]){0,25}?${escMain}`, 'u');
+    if (fwd.test(reply) || back.test(reply)) failures.push('principal');
+  }
+  // 3) EL SECUNDARIO NI APARECE: su nombre no sale en la respuesta.
+  //    Como toda intervención suya exige nombrarlo (la atribución),
+  //    si no aparece es que no actuó: el turno lo absorbió otro.
+  if (!nameRe.test(reply)) failures.push('ausente');
+  return failures;
+}
+
+// La corrección que viaja como cola de la petición en la
+// regeneración del guardián: nombra los errores concretos detectados
+// en el intento descartado (que va justo antes de ella, como último
+// mensaje del asistente) y restablece la dirección y el formato.
+function secondaryCorrectionInstruction(sc, failures) {
+  const mainName = state.currentCharacter?.name || 'el personaje principal';
+  const errs = [];
+  if (failures.includes('canal')) errs.push(`no incluiste la respuesta de ${sc.name} como mensaje en el teléfono del lector: falta la acotación [Te llega un mensaje de ${sc.name}] seguida de su texto entre asteriscos`);
+  if (failures.includes('principal')) errs.push(`pusiste a ${mainName} recibiendo, revisando o contestando el mensaje dirigido a ${sc.name}: ese mensaje NO es para ${mainName}, y el teléfono que suena es el DEL LECTOR, no el de ${mainName}`);
+  if (failures.includes('ausente')) errs.push(`${sc.name} ni siquiera aparece actuando en la respuesta, cuando el mensaje del lector iba dirigido a ${sc.name}`);
+  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO. Errores de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
+- Quien le escribió o le habló a ${sc.name} es EL LECTOR, y quien responde es ${sc.name}, respondiéndole AL LECTOR: ${sc.name} habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL lo que ÉL le escribió o le dijo.
+- Si el lector contactó a ${sc.name} por celular (un SMS, un WhatsApp, una llamada o una nota), la respuesta ES el mensaje de ${sc.name} llegando AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta: primero la acotación [Te llega un mensaje de ${sc.name}] y luego su texto entre asteriscos (*su respuesta al lector*).
+- Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
+- ${mainName} NO recibe ni contesta mensajes dirigidos a ${sc.name}, no se suma a encuentros ajenos y no pone en su boca las palabras del lector; si el mensaje del lector traía además una escena con ${mainName} presente, ${mainName} aparece solo en una despedida o reacción BREVE, y el intercambio con ${sc.name} es el contenido principal.
+- Mantén el formato de escritura y la brevedad habituales.`;
+}
+
 // ---------- Enviar / Rehacer / Seguir / Rutas ----------
 async function onSend() {
   const input = $('#composerInput');
@@ -1772,9 +1924,13 @@ async function onSend() {
   const msg = await dbAddMessage(state.currentChat, 'user', text);
   state.messages.push(msg);
   renderMessages(); scrollMessagesDown();
-  // Si el mensaje nombra a un secundario, ese turno lo responde él.
+  // Si el mensaje nombra a un secundario, ese turno lo responde él:
+  // la dirección va en el sistema y en la cola de la petición, y el
+  // guardián verifica la respuesta antes de mostrarla.
   const addressed = detectAddressedSecondary(text);
-  await generateReply(addressed ? { extraInstruction: secondaryTurnInstruction(addressed) } : {});
+  await generateReply(addressed
+    ? { extraInstruction: secondaryTurnInstruction(addressed), guard: { sc: addressed, userText: text } }
+    : {});
 }
 
 async function onRedo() {
@@ -1788,7 +1944,8 @@ async function onRedo() {
   const addressed = lastUser ? detectAddressedSecondary(lastUser.content) : null;
   await generateReply({
     replaceLast: true,
-    extraInstruction: addressed ? secondaryTurnInstruction(addressed) : ''
+    extraInstruction: addressed ? secondaryTurnInstruction(addressed) : '',
+    guard: addressed ? { sc: addressed, userText: lastUser.content } : null
   });
 }
 
