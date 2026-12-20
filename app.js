@@ -157,6 +157,89 @@ const localDB = {
   saveReports: (v) => LS.set('local_reports', v)
 };
 
+// ---------- Navegación restaurable tras una recarga ----------
+// La pantalla actual se guarda en sessionStorage: sobrevive al
+// pull-to-refresh / recarga de ESTA pestaña o WebView, pero no a un
+// arranque en frío (otra sesión de navegación), que sigue empezando en
+// Explorar. Se actualiza desde showView —el paso central de navegación—
+// y explícitamente al abrir una ficha o un chat, para que el registro
+// refleje siempre la pantalla que se está viendo.
+const NAV_SESSION_KEY = 'gigachat:navigation:v1';
+const NAV_VIEWS = ['explorar', 'chats', 'crear', 'cuenta', 'character', 'chat'];
+let navigationStartupHandled = false;
+let appStartupRestorePending = true;
+
+function readSavedNavigation() {
+  try {
+    const raw = sessionStorage.getItem(NAV_SESSION_KEY);
+    const saved = raw ? JSON.parse(raw) : null;
+    return (saved && typeof saved === 'object' && NAV_VIEWS.includes(saved.view)) ? saved : null;
+  } catch { return null; }
+}
+function persistNavigation(view, { characterId = '', chatId = '' } = {}) {
+  if (!NAV_VIEWS.includes(view)) return;
+  const nav = { view };
+  if (view === 'character' && characterId) nav.character_id = characterId;
+  if (view === 'chat' && chatId) {
+    nav.chat_id = chatId;
+    if (characterId) nav.character_id = characterId;
+  }
+  try { sessionStorage.setItem(NAV_SESSION_KEY, JSON.stringify(nav)); } catch { /* sin sessionStorage: la app sigue igual */ }
+}
+function persistCurrentNavigation(view) {
+  if (view === 'character') {
+    persistNavigation(view, { characterId: state.currentCharacter?.id || '' });
+  } else if (view === 'chat') {
+    persistNavigation(view, {
+      chatId: state.currentChat?.id || '',
+      characterId: state.currentCharacter?.id || state.currentChat?.character_id || ''
+    });
+  } else {
+    persistNavigation(view);
+  }
+}
+function clearSavedNavigation() {
+  try { sessionStorage.removeItem(NAV_SESSION_KEY); } catch { /* nada que limpiar */ }
+}
+
+// Restaura, una sola vez por carga de página, la pantalla guardada.
+// Devuelve true cuando la navegación de arranque ya quedó decidida
+// (vista restaurada o caída segura a Explorar) y false cuando no había
+// registro: en ese caso quien llama aplica la vista por defecto.
+async function restoreSavedNavigation() {
+  if (navigationStartupHandled) return true;
+  navigationStartupHandled = true;
+  const saved = readSavedNavigation();
+  if (!saved) return false;
+  try {
+    if (saved.view === 'character') {
+      const characterId = typeof saved.character_id === 'string' ? saved.character_id : '';
+      if (characterId && getCharacter(characterId)) {
+        await openCharacter(characterId, 'restore');
+        return true;
+      }
+    } else if (saved.view === 'chat') {
+      const chatId = typeof saved.chat_id === 'string' ? saved.chat_id : '';
+      const chat = chatId ? (await dbListChats()).find(c => c.id === chatId) || null : null;
+      const character = chat ? getCharacter(chat.character_id) : null;
+      const savedCharacterOk = !saved.character_id || saved.character_id === chat?.character_id;
+      if (chat && character && savedCharacterOk) {
+        await openChat(chat);
+        return true;
+      }
+    } else {
+      showView(saved.view);
+      return true;
+    }
+  } catch (e) {
+    console.warn('Restaurar navegación:', e?.message || e);
+  }
+  // El destino ya no existe (personaje/chat borrado, otro modo de
+  // acceso…) o los datos no cuadran: Explorar, sin errores visibles.
+  showView('explorar');
+  return true;
+}
+
 // ---------- Estado global ----------
 const state = {
   session: null,          // sesión de Supabase o null
@@ -391,13 +474,25 @@ async function startApp() {
   $('#ageGate').classList.add('hidden');
   $('#entryScreen').classList.add('hidden');
   $('#profileSetup').classList.add('hidden');
-  $('#app').classList.remove('hidden');
   renderTopbarUser();
+  // La app se revela solo cuando la vista inicial ya está decidida:
+  // así una recarga dentro de una ficha o un chat vuelve a esa pantalla
+  // sin pasar visiblemente por Explorar.
   await refreshCharacters();
   renderExplore();
   await renderChatList();
   renderAccount();
-  showView('explorar');
+  let restoredStartup = false;
+  if (appStartupRestorePending) {
+    // Solo la primera entrada de esta carga de página puede restaurar;
+    // las siguientes (cerrar sesión y entrar como invitado, por ejemplo)
+    // mantienen el comportamiento de siempre: empezar en Explorar.
+    appStartupRestorePending = false;
+    try { restoredStartup = await restoreSavedNavigation(); }
+    catch (e) { console.warn('Restaurar navegación:', e?.message || e); }
+  }
+  if (!restoredStartup) showView('explorar');
+  $('#app').classList.remove('hidden');
 }
 
 // ---------- Eventos fijos de la interfaz ----------
@@ -468,6 +563,10 @@ function showView(name) {
   mainEl.classList.toggle('chat-mode', name === 'chat');
   mainEl.scrollTop = 0;
   window.scrollTo({ top: 0 });
+  // Toda navegación pasa por aquí: el registro para recargas queda
+  // siempre sincronizado con la pantalla actual (al salir a mano de un
+  // chat o una ficha, el registro deja de apuntar a ellos).
+  persistCurrentNavigation(name);
   if (name === 'chats') renderChatList();
   if (name === 'cuenta') renderAccount();
   if (name === 'crear') { renderMyCharacters(); updateImageFieldStates(); }
@@ -591,6 +690,7 @@ async function openCharacter(id, _from) {
   const c = getCharacter(id);
   if (!c) { toast('Ese personaje ya no está disponible.'); return; }
   state.currentCharacter = c;
+  persistNavigation('character', { characterId: c.id });
   const savesCount = await getSaveCount(id);
   const iSaved = await iSavedCharacter(id);
   $('#characterDetail').innerHTML = `
@@ -951,6 +1051,7 @@ async function openOrCreateChat(character) {
 async function openChat(chat) {
   state.currentChat = chat;
   state.currentCharacter = getCharacter(chat.character_id) || state.currentCharacter;
+  persistNavigation('chat', { chatId: chat.id, characterId: chat.character_id });
   state.messages = await dbListMessages(chat);
   state.storyCharacters = await dbListStory(chat);
   exitSelectMode();
