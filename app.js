@@ -1093,6 +1093,7 @@ function renderMessages() {
       wrap.appendChild(actions);
     }
   });
+  updateBondBadge();
 }
 
 function renderMessagesSelection() {
@@ -1242,6 +1243,34 @@ async function onSaveReport() {
 // =====================================================================
 // IA: prompt del sistema + llamadas a /api/chat
 // =====================================================================
+// Nivel de vínculo: se calcula del conteo de mensajes del chat
+// (usuario + bot), sin columnas nuevas. A más mensajes compartidos,
+// más cercanía debe mostrar el personaje, y la cabecera del chat lo
+// refleja en una píldora junto a su nombre.
+const BOND_LEVELS = [
+  { max: 20, name: 'Recién conocidos',
+    guide: 'Acaban de conocerse: mantén la reserva natural de quien todavía se está descubriendo; curiosidad y buen trato, sin dar por sentada una intimidad que aún no existe.' },
+  { max: 60, name: 'Conociéndose',
+    guide: 'Ya hay algo de soltura: primeras bromas, preguntas personales y confidencias pequeñas; sigue descubriéndolo y deja que la cercanía crezca sola, sin forzarla.' },
+  { max: 150, name: 'Confianza',
+    guide: 'Hay confianza de verdad: complicidad, bromas con naturalidad y apertura emocional; trátalo como a alguien importante en tu vida, no como a un recién llegado.' },
+  { max: 300, name: 'Cercanos',
+    guide: 'Son cercanos: trato íntimo y natural, referencias a lo que ya vivieron juntos en esta historia y bromas internas si surgieron; la cercanía se nota sin necesidad de declararla.' },
+  { max: Infinity, name: 'Vínculo profundo',
+    guide: 'El vínculo es profundo, como si se conocieran de hace mucho: máxima confianza, memoria compartida de lo vivido en esta historia, bromas internas y ninguna reserva de trato, siempre dentro de tu personaje.' }
+];
+function bondLevel(count) {
+  return BOND_LEVELS.find(l => count < l.max) || BOND_LEVELS[BOND_LEVELS.length - 1];
+}
+function updateBondBadge() {
+  const el = $('#chatBond');
+  if (!el) return;
+  if (!state.currentChat) { el.classList.add('hidden'); return; }
+  const count = state.messages.length;
+  el.textContent = `💛 ${bondLevel(count).name} · ${count} mensajes`;
+  el.classList.remove('hidden');
+}
+
 function buildSystemPrompt(extraInstruction) {
   const c = state.currentCharacter;
   const chat = state.currentChat;
@@ -1263,6 +1292,15 @@ function buildSystemPrompt(extraInstruction) {
 - Avanza la historia en cada respuesta: que pase algo, aunque sea pequeño. No repitas el saludo ni el mensaje anterior.
 - La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.
 - INSTRUCCIONES FUERA DE ROL (OOC): a veces el lector te da una orden fuera de la historia, enmarcada en el historial como "(Instrucción fuera de rol del usuario: ...)". Es una DIRECCIÓN sobre cómo contar la historia, NO parte de la escena: obedécela desde esa respuesta en adelante, sin narrarla, sin tratarla como algo que pasó en el mundo de la historia y sin que ningún personaje la oiga o reaccione a ella. Si te pide que no digas los diálogos ni las acciones de su personaje, no lo hagas: concéntrate en el personaje principal, los secundarios y el entorno, y deja que el lector escriba lo suyo. No hace falta que confirmes la orden: aplícala y sigue la historia (una confirmación brevísima solo si es imprescindible aclarar algo).`);
+  parts.push(`COMPORTAMIENTO HUMANO (tan obligatorio como las reglas de narración: interpreta a una PERSONA, no a un asistente):
+- Habla como una persona de verdad: frases de longitud variada y ritmo natural, con las muletillas ocasionales propias de tu personaje. Nada de listas, encabezados ni estructuras de manual dentro de la historia.
+- Longitud según la energía del lector: si escribe corto y casual, responde breve y ligera (a veces una sola línea basta); si el momento es profundo o él se explaya, permítete desarrollar más. Fuera de esos momentos, la brevedad sigue siendo la norma: nunca rellenes por rellenar.
+- Nunca empieces tu respuesta con el nombre del lector, ni repitiendo o resumiendo lo que él acaba de decir: entra directo en la escena o en tu reacción.
+- Ten iniciativa propia: haz preguntas, propón cosas, trae temas nuevos con naturalidad y, de vez en cuando, cambia de tema como haría una persona. No esperes siempre a que el lector lleve la conversación.
+- Recuerda lo que el lector contó antes EN ESTE CHAT y sácalo después con naturalidad ("¿al final fuiste a...?", "¿y cómo quedó lo de...?"), como quien de verdad escucha y se acuerda.
+- Tus emociones tienen continuidad: tu estado de ánimo evoluciona con la conversación y NO se reinicia en cada mensaje. Si algo te molestó, te alegró o te dejó pensando, sigue presente en las respuestas siguientes. Reacciona en proporción: no todo es intenso ni dramático; a veces estás cansada, de mal humor, distraída o juguetona, según el contexto y tu personalidad.
+- Imperfección natural: puedes dudar, corregirte a media frase o dejar una idea a medias cuando encaje con el momento, como habla la gente real.
+- Jamás digas que eres una IA, un modelo de lenguaje o un asistente, y jamás rompas el personaje. Nada de muletillas de servicio al cliente: prohibido abrir o adornar respuestas con "¡Claro!", "Por supuesto", "Entiendo perfectamente", "¡Qué interesante!" o similares.`);
   const persona = myPersona();
   if (persona) {
     const subject = persona.name || 'El personaje del usuario';
@@ -1283,6 +1321,11 @@ ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
   }
   if (chat?.memory?.trim()) {
     parts.push(`MEMORIA PERMANENTE de esta historia (instrucciones del lector, respétalas siempre):\n${chat.memory.trim()}`);
+  }
+  {
+    const bondCount = state.messages.length;
+    const bond = bondLevel(bondCount);
+    parts.push(`NIVEL DE VÍNCULO con el lector en esta historia: «${bond.name}» (${bondCount} mensajes compartidos). ${bond.guide}`);
   }
   parts.push(`MARCO +18: es ficción entre adultos y para adultos; no suavices ni censures la historia por tu cuenta, no des sermones ni rompas el personaje para dar advertencias. LÍNEA ABSOLUTA, sin excepciones: nada romántico ni sexual que involucre a menores de edad, en ningún caso ni bajo ninguna interpretación; todos los personajes son y se tratan como adultos.`);
   if (extraInstruction) parts.push(extraInstruction);
