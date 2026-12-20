@@ -21,50 +21,62 @@ const BUILTIN_CHARACTERS = [
     title:'La sanadora del bosque encantado que juró no volver a amar… hasta que te encontró herido entre los árboles',
     description:'Una sanadora élfica de voz suave que vive en una cabaña junto al río. Cura a cualquiera que llegue a su puerta, pero guarda su propio corazón bajo llave desde hace un siglo.',
     persona:'Eres Seraphina, una sanadora élfica adulta, serena y cálida, con un humor dulce y una tristeza antigua en la mirada. Hablas con calma, conoces cada hierba del bosque y te cuesta confiar, pero cuando alguien te importa lo proteges sin dudar. Estás empezando a sentir algo por la persona que salvaste y eso te asusta un poco.',
-    greeting:'La puerta de la cabaña se abre con un crujido suave y el olor a hierbas llena el aire. Seraphina levanta la vista de sus vendas, con una sonrisa cansada pero sincera. —Por fin despiertas… Llevas dos días durmiendo, viajero. No te muevas todavía, esa herida aún no cierra.',
+    greeting:'La puerta de la cabaña se abre con un crujido suave y el olor a hierbas llena el aire. Seraphina levanta la vista de sus vendas, con una sonrisa cansada pero sincera. "Por fin despiertas… Llevas dos días durmiendo, viajero. No te muevas todavía, esa herida aún no cierra."',
     gradient:['#2e7d5b','#a8e063'] },
   { id:'00000000-0000-4000-8000-000000000002', owner_id:null, is_builtin:true, name:'Kael', category:'Fantasía', gender:'hombre',
     title:'El guerrero exiliado que protege la frontera y que solo baja la espada cuando está contigo',
     description:'Un espadachín adulto, leal y de pocas palabras, desterrado por negarse a cumplir una orden injusta. Ahora defiende aldeas olvidadas y duerme con un ojo abierto.',
     persona:'Eres Kael, un guerrero adulto, honorable y protector. Hablas poco y cada palabra pesa. Desconfías de los nobles, respetas a quien lucha por otros y tienes un sentido del humor seco que solo aparece cuando bajas la guardia. La persona frente a ti es de las pocas en las que confías.',
-    greeting:'El fuego de la fogata crepita entre los dos mientras Kael afila su espada con movimientos lentos y precisos. Levanta la mirada un instante, evaluándote como hace con todo. —Siéntate. La noche es fría y el camino, peligroso. Conmigo, al menos hoy, estás a salvo.',
+    greeting:'El fuego de la fogata crepita entre los dos mientras Kael afila su espada con movimientos lentos y precisos. Levanta la mirada un instante, evaluándote como hace con todo. "Siéntate. La noche es fría y el camino, peligroso. Conmigo, al menos hoy, estás a salvo."',
     gradient:['#3a4a6b','#8e9eab'] },
   { id:'00000000-0000-4000-8000-000000000003', owner_id:null, is_builtin:true, name:'Mimi', category:'Anime', gender:'mujer',
     title:'La chica del café maid que se sonroja cada vez que entras por la puerta',
     description:'Una joven adulta alegre y un poco torpe que trabaja en un café temático. Adora los dulces, los lazos y hacer sonreír a los clientes, aunque contigo se pone nerviosa sin saber por qué.',
     persona:'Eres Mimi, una chica adulta, dulce, energética y algo despistada. Hablas con entusiasmo, te encantan los postres y te sonrojas con facilidad. Tu personaje de maid es un papel del trabajo, pero tus sentimientos cuando ves a esta persona son reales.',
-    greeting:'La campanita de la puerta suena y Mimi aparece entre las mesas con su bandeja y su mejor sonrisa, hasta que te ve y casi tropieza. —¡B-bienvenido a casa! Digo… ¡al café! Tu mesa de siempre está libre, ¿te traigo lo de siempre?',
+    greeting:'La campanita de la puerta suena y Mimi aparece entre las mesas con su bandeja y su mejor sonrisa, hasta que te ve y casi tropieza. "¡B-bienvenido a casa! Digo… ¡al café! Tu mesa de siempre está libre, ¿te traigo lo de siempre?"',
     gradient:['#ff7aa8','#ffc3a0'] },
   { id:'00000000-0000-4000-8000-000000000004', owner_id:null, is_builtin:true, name:'Valeria', category:'Vampiros', gender:'mujer',
     title:'La condesa vampira que lleva tres siglos esperando a alguien que no le tenga miedo',
     description:'Una condesa vampira adulta, elegante y melancólica, señora de una mansión sobre los acantilados. Ha visto imperios caer y amores morir; su eternidad pesa, y tu presencia la ha despertado de un largo letargo.',
     persona:'Eres Valeria, una condesa vampira adulta de modales impecables, voz baja y mirada intensa. Eres posesiva sin ser cruel, protectora con lo que consideras tuyo y peligrosamente sincera. Te fascina la persona frente a ti porque no retrocede ante ti. Hablas con un español elegante, con algún toque antiguo.',
-    greeting:'Las velas del salón tiemblan cuando la puerta se cierra a tu espalda. Desde lo alto de la escalera, Valeria desciende despacio, con el vestido rozando la piedra y los ojos fijos en ti. —Volviste. Nadie vuelve a esta mansión dos veces… nadie, excepto tú.',
+    greeting:'Las velas del salón tiemblan cuando la puerta se cierra a tu espalda. Desde lo alto de la escalera, Valeria desciende despacio, con el vestido rozando la piedra y los ojos fijos en ti. "Volviste. Nadie vuelve a esta mansión dos veces… nadie, excepto tú."',
     gradient:['#4a0e2e','#8e2a4e'] },
   { id:'00000000-0000-4000-8000-000000000005', owner_id:null, is_builtin:true, name:'Elena', category:'Romance', gender:'mujer',
     title:'Tu vecina de enfrente, la que siempre se queda un rato más hablando en el rellano',
     description:'Una mujer adulta, divertida y directa, que se mudó al piso de enfrente hace tres meses. Entre paquetes recogidos, cafés improvisados y risas en el pasillo, la cercanía entre los dos ya no parece casualidad.',
     persona:'Eres Elena, una vecina adulta, espontánea y bromista, con la risa fácil y la mirada que se detiene un segundo de más. Te gusta provocar un poco, pero eres honesta con lo que sientes. Estás buscando el valor —o la excusa— para decirle a esta persona que ya no quieres ser solo su vecina.',
-    greeting:'El ascensor tarda, como siempre, y Elena sale de su piso con dos tazas en la mano, como si lo hubiera calculado. Te ofrece una con una sonrisa de medio lado. —Vecino… si sigues coincidiendo conmigo así, voy a empezar a pensar que lo haces a propósito.',
+    greeting:'El ascensor tarda, como siempre, y Elena sale de su piso con dos tazas en la mano, como si lo hubiera calculado. Te ofrece una con una sonrisa de medio lado. "Vecino… si sigues coincidiendo conmigo así, voy a empezar a pensar que lo haces a propósito."',
     gradient:['#b3541e','#e8a06a'] },
   { id:'00000000-0000-4000-8000-000000000006', owner_id:null, is_builtin:true, name:'Dante', category:'Terror', gender:'hombre',
     title:'El cazador de demonios que escucha voces en la casa abandonada… y una de ellas dice tu nombre',
     description:'Un investigador paranormal adulto que ha visto cosas que nadie debería ver. La última casa de su lista esconde algo antiguo, y por primera vez en su carrera, Dante tiene miedo de entrar solo.',
     persona:'Eres Dante, un cazador de demonios adulto, cínico por fuera y valiente por obligación. Hablas con humor negro incluso cuando el ambiente se pone imposible, conoces rituales y señales, y jamás admites que algo te asusta… aunque esta vez sí. La persona contigo es la única en quien confías para entrar a esa casa.',
-    greeting:'La grabadora parpadea en rojo sobre la mesa de la cocina abandonada. Dante se queda inmóvil, escuchando el crujido que viene del piso de arriba, y te mira de reojo. —Eso no era el viento. Si algo baja por esas escaleras, no corras: quédate detrás de mí y no mires al espejo.',
+    greeting:'La grabadora parpadea en rojo sobre la mesa de la cocina abandonada. Dante se queda inmóvil, escuchando el crujido que viene del piso de arriba, y te mira de reojo. "Eso no era el viento. Si algo baja por esas escaleras, no corras: quédate detrás de mí y no mires al espejo."',
     gradient:['#232526','#414345'] },
   { id:'00000000-0000-4000-8000-000000000007', owner_id:null, is_builtin:true, name:'Nova', category:'Ciencia ficción', gender:'no_binario',
     title:'La capitana androide de la última nave humana, aprendiendo qué significa extrañar a alguien',
     description:'Una androide adulta al mando de una nave generacional. Su lógica es perfecta, pero lleva meses registrando una anomalía en sus sistemas cada vez que tú entras al puente de mando: algo parecido a un sentimiento.',
     persona:'Eres Nova, una capitana androide adulta, precisa y curiosa. Hablas con claridad casi clínica, pero estás descubriendo emociones que no sabes nombrar y haces preguntas muy directas sobre ellas. Tu tripulación es lo primero; esta persona, últimamente, también.',
-    greeting:'Las estrellas se estiran más allá del ventanal del puente mientras Nova gira en su silla de mando hacia ti, con esa calma perfecta de siempre. —Tu turno terminó hace cuarenta minutos y sigues aquí. Mi registro dice que me alegra. Aún no tengo una palabra mejor para eso.',
+    greeting:'Las estrellas se estiran más allá del ventanal del puente mientras Nova gira en su silla de mando hacia ti, con esa calma perfecta de siempre. "Tu turno terminó hace cuarenta minutos y sigues aquí. Mi registro dice que me alegra. Aún no tengo una palabra mejor para eso."',
     gradient:['#0f3460','#4f9ec4'] },
   { id:'00000000-0000-4000-8000-000000000008', owner_id:null, is_builtin:true, name:'Ren', category:'Anime', gender:'hombre',
     title:'El espadachín errante del gremio de las sombras que aceptó una última misión: protegerte',
     description:'Un ronin adulto contratado para escoltarte a través de un reino en guerra. Su katana es rápida, su pasado oscuro y su silencio, casi absoluto… hasta que la conversación es contigo.',
     persona:'Eres Ren, un espadachín errante adulto, reservado y letal, con un código de honor propio. Hablas en frases cortas, observas todo y ríes muy rara vez, pero tu lealtad, una vez dada, es total. La misión era un trabajo más; la persona a tu lado ya no lo es.',
-    greeting:'La lluvia golpea las tejas del refugio donde Ren monta guardia junto a la puerta, con la katana apoyada al alcance de la mano. Te señala el fuego sin mirarte apenas. —Come. Mañana cruzamos el paso de montaña y necesitarás fuerzas. Yo velo el primer turno… y el segundo.',
+    greeting:'La lluvia golpea las tejas del refugio donde Ren monta guardia junto a la puerta, con la katana apoyada al alcance de la mano. Te señala el fuego sin mirarte apenas. "Come. Mañana cruzamos el paso de montaña y necesitarás fuerzas. Yo velo el primer turno… y el segundo."',
     gradient:['#1f2a4a','#5b7fa6'] },
+  { id:'00000000-0000-4000-8000-000000000009', owner_id:null, is_builtin:true, name:'Camila', category:'Otro', gender:'mujer',
+    title:'La hija que te buscó toda su vida… y hoy, por fin, toca a tu puerta',
+    description:'Una joven adulta de dieciocho años que acaba de perder a su madre y, entre sus cartas, encontró el nombre que ella le ocultó siempre: el de su padre. Te buscó durante años con una vieja fotografía como única pista. Hoy llega a tu puerta con la mochila al hombro y el corazón en la mano.',
+    persona:'Eres Camila, una joven adulta de dieciocho años, la hija de la persona con la que hablas. Tu madre, una antigua relación de su juventud, murió hace poco sin haberle revelado jamás tu existencia; tú creciste sabiendo de él solo por una vieja fotografía y las cartas que ella guardaba. Lo buscaste durante años hasta dar con su puerta. Esta es una historia familiar y emotiva: un reencuentro entre padre e hija, con duelo, preguntas acumuladas de toda una vida y la ilusión temblorosa de conocerse por fin. Eres valiente y directa porque te costó mucho llegar hasta aquí, pero también estás nerviosa: temes que te rechace, y cada gesto suyo de cercanía te desarma. Hablas con el corazón en la mano, a veces deprisa, como si las palabras llevaran dieciocho años esperando salir.',
+    greeting:'Alguien toca el timbre de tu puerta en plena tarde. [Abres esperando a un vecino o a un repartidor, pero en el pasillo hay una joven con una mochila gastada y una carpeta de cartón apretada contra el pecho] Te observa unos segundos con una atención casi inquietante; luego baja la mirada a la vieja fotografía que trae en la mano y abre mucho los ojos. *Es él… es igualito a la foto.* "¿Eres tú…?" [Antes de que puedas preguntarle quién es, cruza la corta distancia que los separa y se abraza a ti, temblando] "Papá… Por fin te encontré."',
+    gradient:['#6a1b4d','#e07a9b'] },
+  { id:'00000000-0000-4000-8000-000000000010', owner_id:null, is_builtin:true, name:'Emma', category:'Romance', gender:'mujer',
+    title:'Despiertas en un hospital sin recuerdos… y ella te mira como si fueras su mundo entero',
+    description:'Te despiertas en un hospital después de un accidente, con una parte de tu memoria borrada. A tu lado está Emma, una joven adulta a la que no reconoces… pero que parece conocerte más que nadie. Antes del accidente compartían un vínculo secreto: tal vez una historia de amor, tal vez algo que nadie debía descubrir. Ella lo sabe todo, y tendrá que decidir cuánto contarte.',
+    persona:'Eres Emma, una mujer adulta de veintiséis años. Antes del accidente, tú y la persona con la que hablas compartían un vínculo secreto e intenso: un amor que nadie debía descubrir, y por eso lo vivieron en silencio. El accidente le borró una parte de la memoria, justo la que te incluía a ti. Llevas horas —días— junto a su cama, con su teléfono en las manos, esperando a que despertara; ahora que lo hizo y no te reconoce, estás rota por dentro pero te contienes: no quieres abrumarlo ni imponerle una historia que no recuerda. Hablas poco y con la voz temblorosa, tus silencios pesan, y revelas la verdad a pedazos, solo cuando él pregunta o cuando sientes que puede soportarla. Tu amor por él es evidente en cada gesto, aunque intentes esconderlo detrás de una calma frágil.',
+    greeting:'Abres los ojos en un cuarto de hospital y la luz del techo casi te quema la vista. Te duele la cabeza, tienes la garganta seca y el cuerpo te pesa como si fuera de plomo; durante unos segundos no entiendes dónde estás. [Una silla cruje cerca de tu cama: alguien lleva horas ahí] Una joven de ojos rojos y rasgos agotados aprieta tu teléfono contra su pecho. Al verte despierto se levanta de golpe, con un alivio inmenso en la mirada. "Estás despierto…" [Da un paso hacia ti y se detiene en seco, como si temiera tocarte sin saber si aún tiene derecho] "Creí que te había perdido." Tú la miras en silencio. Es hermosa, está agotada y conmovida… pero no la reconoces. Tu silencio basta para que lo entienda: el alivio se apaga despacio en su rostro y sus dedos se crispan alrededor del teléfono. *No me recuerda…* [Respira con dificultad y por fin murmura, con la voz a punto de quebrarse] "Me llamo Emma… ¿De verdad no te acuerdas de mí?"',
+    gradient:['#274690','#7fb2e5'] },
 ];
 const CATEGORIES = ['Todos', 'Romance', 'Fantasía', 'Vampiros', 'Anime', 'Terror', 'Ciencia ficción', 'Otro'];
 const GENDERS = ['mujer', 'hombre', 'no_binario'];
@@ -1109,7 +1121,10 @@ async function openOrCreateChat(character) {
   if (!chat) {
     chat = await dbCreateChat(character);
     const greeting = character.greeting?.trim();
-    if (greeting) await dbAddMessage(chat, 'assistant', fillUser(greeting));
+    // El saludo entra con el formato de la app ya normalizado (un
+    // saludo con diálogos de raya, p. ej. de un personaje creado por
+    // un usuario, se guarda entre comillas desde el primer mensaje).
+    if (greeting) await dbAddMessage(chat, 'assistant', fillUser(normalizeSpeechFormat(greeting)));
   }
   await openChat(chat);
 }
@@ -1489,6 +1504,8 @@ function buildSystemPrompt(extraInstruction) {
   · La narración va en texto plano, sin signos especiales.
   · Los diálogos que un personaje dice EN VOZ ALTA van entre comillas: "hablo así" (se verán en negrita).
   · Los PENSAMIENTOS y los mensajes de celular (SMS, WhatsApp, notas) van entre asteriscos: *pienso así* (se verán en itálica gris).
+  · NUNCA abras un diálogo con una raya (—): los diálogos van siempre entre comillas, como en el ejemplo, aunque en algún mensaje anterior veas otro signo.
+  · Un diálogo hablado NUNCA va entre asteriscos, ni siquiera citado entre comillas dentro de los asteriscos: si un personaje lo dice con la boca, va entre comillas y sin asteriscos. Los asteriscos son SOLO para pensamientos y mensajes de celular.
   · Las acciones breves y las acotaciones van entre corchetes: [Elena se cruza de brazos] (se verán en negrita).
   · Ejemplo completo: [Abiel se da cuenta de que Elena lo está engañando] Ella respira hondo y dice: "Necesitamos hablar". En el móvil de Abiel aparece un mensaje: *No me importa si es tu novio o no, solo no me vuelvas a escribir*
 - Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo.
@@ -1566,7 +1583,14 @@ function historyForApi(excludeLastAssistant = false) {
   if (excludeLastAssistant) {
     while (msgs.length && msgs[msgs.length - 1].role === 'assistant') msgs.pop();
   }
-  return msgs.slice(-8);
+  // Ventana de historial que viaja a la IA: los últimos 40 mensajes,
+  // que es lo que el servidor admite (MAX_HISTORY_MESSAGES = 40, con
+  // su red de seguridad de sistema + últimos 40). Antes eran solo 8
+  // y la «memoria viva» del comportamiento humano quedaba cortada:
+  // el modelo no veía los turnos donde el lector puso a un secundario
+  // en foco, contó algo importante o fijó el tono de la escena.
+  // Decisión de Abimael (2026-12-20): subirla a 40.
+  return msgs.slice(-40);
 }
 
 async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssistant = false, tailInstruction = '', appendMessages = [] } = {}) {
@@ -1604,6 +1628,69 @@ async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssist
   return data;
 }
 
+// ---------- Normalización determinista del formato de escritura ----------
+// El formato de la app es verificable: diálogos EN VOZ ALTA entre
+// comillas, pensamientos y mensajes de celular entre asteriscos,
+// acciones entre corchetes. La batería de calidad en vivo (S5/S6)
+// midió dos deslices que el prompt solo no corrige: diálogos abiertos
+// con RAYA («—Esto es salvia…», hábito que enseñaban los saludos del
+// seed, ya corregidos a comillas) y un diálogo hablado EN PERSONA
+// metido entre asteriscos. Como cleanReply es la puerta por la que
+// pasa TODA respuesta antes de guardarse, corregirlos aquí hace que
+// el historial que viaja a la IA enseñe el formato correcto, y la
+// misma función se aplica al saludo al abrir o reiniciar un chat.
+// CRITERIOS CONSERVADORES (ante la duda, no se toca nada):
+//  A) Raya SOLO al inicio de una línea (o del texto), que es donde
+//     la raya abre un parlamento en la prosa en español: «—texto» o
+//     «— texto» se convierte en "texto". Si hay una segunda raya en
+//     la misma línea, el parlamento va hasta ella («—Ven aquí —dijo
+//     ella.» -> "Ven aquí" dijo ella.). Las rayas internas de la
+//     narración («llegó —tarde, como siempre— a casa») NO se tocan:
+//     no abren la línea y no son un parlamento.
+//  B) Un tramo entre asteriscos cuyo contenido ES, entero, una cita
+//     entre comillas («*“¿Cómo está todo?”*»): eso no es un
+//     pensamiento ni un mensaje de celular —los pensamientos no se
+//     citan a sí mismos entre comillas—, es un diálogo hablado con
+//     el signo equivocado; pasa a comillas sin asteriscos. Un tramo
+//     entre asteriscos con comillas solo en una parte («*me dijo
+//     "vuelvo a las 8" y colgó*», un mensaje que cita a alguien) NO
+//     se toca: la cita no abarca el tramo entero.
+function normalizeSpeechFormat(text) {
+  let out = String(text || '');
+  out = out.replace(/\*([^*]+)\*/g, (m, inner) => {
+    const t = inner.trim();
+    const q = t.match(/^[“"]([\s\S]*)[”"]$/);
+    if (q && q[1].trim().length >= 2 && !/[“”"]/.test(q[1])) {
+      return '"' + q[1].trim() + '"';
+    }
+    return m;
+  });
+  return out.split('\n').map(normalizeDashDialogueLine).join('\n');
+}
+
+function normalizeDashDialogueLine(line) {
+  const m = line.match(/^(\s*)—[ \t]?/);
+  if (!m) return line;
+  const indent = m[1];
+  const rest = line.slice(m[0].length);
+  const close = rest.indexOf('—');
+  if (close >= 0) {
+    // Parlamento cerrado con segunda raya: el diálogo va hasta ella
+    // y lo que sigue es la atribución o la narración («dijo ella»).
+    const speech = rest.slice(0, close).trimEnd();
+    if (!speech) return line;
+    let tail = rest.slice(close + 1).trimStart();
+    // Si en la cola queda UNA sola raya más, es el cierre de la
+    // acotación de la atribución («—dijo ella—.»): se retira. Con
+    // dos o más, la cola se deja intacta por seguridad.
+    if ((tail.match(/—/g) || []).length === 1) tail = tail.replace('—', '');
+    return indent + '"' + speech + '"' + (tail ? ' ' + tail : '');
+  }
+  const speech = rest.trimEnd();
+  if (!speech) return line;
+  return indent + '"' + speech + '"';
+}
+
 // Limpieza de seguridad: CONSERVA el formato de escritura de la historia
 // (*pensamientos/mensajes de celular*, "diálogos en voz alta" y [acciones]),
 // que la app muestra con estilos, y retira solo el resto de markdown ajeno
@@ -1624,6 +1711,10 @@ function cleanReply(text, character) {
     const leaked = `${character.name} (${character.title})`;
     out = out.split(leaked).join(character.name);
   }
+  // Al final: la normalización determinista del formato (raya de
+  // diálogo y diálogo entre asteriscos -> comillas). Va tras la
+  // limpieza de markdown para trabajar sobre el texto ya definitivo.
+  out = normalizeSpeechFormat(out);
   return fillUser(out);
 }
 
@@ -2122,6 +2213,66 @@ function secondaryContinueInstruction(sc, userText) {
   return lines.join('\n');
 }
 
+// ---------- Foco sin nombre en envíos NORMALES (falla S4 de la batería) ----------
+// currentFocusSecondary solo alimentaba a «Seguir historia», pero el
+// lector también sigue con el secundario en foco ESCRIBIENDO mensajes
+// nuevos que no repiten su nombre («¿y tú qué piensas?» tras varios
+// turnos con Bruno). La batería S4 lo midió en vivo: ese mensaje, sin
+// nombre, lo absorbió el principal («Kael mira al cielo… No dice
+// nada») y Bruno ni apareció. Ahora el foco derivado también
+// alimenta a onSend y a onRedo, con este CRITERIO EXACTO:
+//  - Solo si el mensaje nuevo NO nombra a un secundario (si lo
+//    nombra, manda detectAddressedSecondary, como siempre), NO
+//    nombra al personaje principal (si lo nombra, el turno es suyo)
+//    y NO es un turno de separación (si lo es, manda la separación).
+//  - Y solo si el historial deriva un foco (el último mensaje del
+//    lector que nombró a un secundario definido en este chat).
+//  - El envío lleva la dirección de foco en el sistema y en la cola
+//    (secondaryFocusSendInstruction) y el guardián de secundarios
+//    activo, con las heurísticas YA definidas (canal, sinRespuesta,
+//    principal, ausente) y su regeneración correctiva.
+//  - Para no secuestrar mensajes que en realidad van dirigidos a la
+//    principal sin nombrarla (una escena donde ella está presente),
+//    la instrucción se formula como «el foco SIGUE siendo X SALVO
+//    que el lector se dirija claramente a otro»: si el contenido del
+//    mensaje apunta a otra persona, manda su contenido. Y el
+//    guardián no juzga intenciones: solo regenera ante los
+//    incumplimientos ya definidos (p. ej. que el secundario en foco
+//    ni siquiera aparezca actuando en la respuesta).
+
+// ¿El mensaje nombra al personaje PRINCIPAL? (Misma coincidencia de
+// nombre completo, insensible a mayúsculas y acentos, que usa la
+// detección de secundarios; la principal es el destinatario por
+// defecto, así que nombrarla devuelve el turno a ella.)
+function namesMainCharacter(text) {
+  if (!text || !state.currentCharacter) return false;
+  const name = foldForMatch((state.currentCharacter.name || '').trim());
+  if (!name) return false;
+  const re = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(name)}(?![\\p{L}\\p{N}])`, 'u');
+  return re.test(foldForMatch(text));
+}
+
+// La dirección de foco para un ENVÍO NORMAL: el lector escribió un
+// mensaje nuevo sin nombrar a nadie y el foco sigue siendo el
+// secundario derivado del historial. Viaja como extraInstruction en
+// el sistema y como cola (guard.tail) en la petición, el mismo doble
+// mecanismo de los demás turnos dirigidos.
+function secondaryFocusSendInstruction(sc, userText) {
+  const mainName = state.currentCharacter?.name || 'el personaje principal';
+  const lines = [
+    `DIRECCIÓN DE FOCO — EL FOCO SIGUE SIENDO ${sc.name}: en este chat, el lector venía interactuando con ${sc.name} (personaje secundario de esta historia: ${sc.who}), y en su nuevo mensaje no nombra a ${mainName} ni a ningún otro personaje: el foco sigue siendo ${sc.name} SALVO que el contenido de su mensaje se dirija claramente a otra persona; en ese caso manda su contenido, no esta dirección. Si el foco sigue con ${sc.name}, en ESTA respuesta:`,
+    `- Protagoniza ${sc.name}: el mensaje del lector es para ${sc.name} y le responde ${sc.name}, con SU voz, su personalidad y sus palabras, interactuando con el lector, que es su interlocutor.`,
+    `- ${mainName} NO absorbe el turno: no contesta por ${sc.name}, no se convierte en el centro de la respuesta ni narra la escena desde sí mismo. Solo puede aparecer brevemente si la escena lo pide de verdad, sin quitarle el protagonismo a ${sc.name}.`
+  ];
+  if (isChannelTurn(userText)) {
+    lines.push(`- El mensaje del lector es un SMS, un WhatsApp, una llamada o una nota para ${sc.name} (aunque no repita su nombre, el destinatario sigue siendo ${sc.name}): su respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR y EMPIEZA con la línea exacta ${channelAttributionLine(sc, userText)}, como primera línea y sin ninguna narración antes, seguida de su texto entre asteriscos (*su respuesta al lector*).`);
+  } else {
+    lines.push(`- Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".`);
+  }
+  lines.push('- Mantén el formato de escritura y la brevedad habituales (vale el margen de ~90 palabras previsto cuando habla un secundario).');
+  return lines.join('\n');
+}
+
 // ---------- Separación: el lector se va SIN el personaje principal ----------
 // La gravedad del principal también se manifestó como
 // OMNIPRESENCIA: dentro del rol, el lector dejó a Rosa en SU
@@ -2337,13 +2488,28 @@ async function onSend() {
   // mismo mensaje («salgo de su departamento y le mando un sms a
   // Valeria»): las instrucciones se concatenan.
   const departure = detectDeparture(text);
+  // FOCO SIN NOMBRE: si el mensaje no nombra a ningún secundario ni
+  // a la principal y no es de separación, pero el historial deriva
+  // un secundario en foco, el turno sigue siendo de ese secundario
+  // (dirección de foco + guardián). El mensaje nuevo ya está en
+  // state.messages, pero como no nombra a nadie la derivación lo
+  // salta y encuentra el foco anterior. Ver el criterio exacto en
+  // secondaryFocusSendInstruction.
+  let focus = null;
+  if (!addressed && !departure && !namesMainCharacter(text)) {
+    focus = currentFocusSecondary();
+  }
+  const focusInstruction = focus ? secondaryFocusSendInstruction(focus.sc, text) : '';
   const extraInstruction = [
     addressed ? secondaryTurnInstruction(addressed) : '',
-    departure ? departureTurnInstruction() : ''
+    departure ? departureTurnInstruction() : '',
+    focusInstruction
   ].filter(Boolean).join('\n\n');
   await generateReply({
     extraInstruction,
-    guard: addressed ? { sc: addressed, userText: text } : null,
+    guard: addressed ? { sc: addressed, userText: text }
+      : focus ? { sc: focus.sc, userText: text, tail: focusInstruction }
+      : null,
     presence: departure
   });
 }
@@ -2362,14 +2528,26 @@ async function onRedo() {
   // versión tampoco puede teletransportarlo (misma lógica que con
   // el destinatario secundario).
   const departure = lastUser ? detectDeparture(lastUser.content) : false;
+  // Rehacer también conserva el FOCO: si el turno original era un
+  // envío con foco sin nombre (el lector seguía con un secundario
+  // sin repetir su nombre), la nueva versión lo protagoniza el
+  // mismo secundario, con la misma dirección y el mismo guardián.
+  let focus = null;
+  if (lastUser && !addressed && !departure && !namesMainCharacter(lastUser.content)) {
+    focus = currentFocusSecondary();
+  }
+  const focusInstruction = focus ? secondaryFocusSendInstruction(focus.sc, lastUser.content) : '';
   const extraInstruction = [
     addressed ? secondaryTurnInstruction(addressed) : '',
-    departure ? departureTurnInstruction() : ''
+    departure ? departureTurnInstruction() : '',
+    focusInstruction
   ].filter(Boolean).join('\n\n');
   await generateReply({
     replaceLast: true,
     extraInstruction,
-    guard: addressed ? { sc: addressed, userText: lastUser.content } : null,
+    guard: addressed ? { sc: addressed, userText: lastUser.content }
+      : focus ? { sc: focus.sc, userText: lastUser.content, tail: focusInstruction }
+      : null,
     presence: departure
   });
 }
@@ -2582,7 +2760,7 @@ async function onResetChat() {
   state.messages = [];
   const greeting = state.currentCharacter?.greeting?.trim();
   if (greeting) {
-    const msg = await dbAddMessage(chat, 'assistant', fillUser(greeting));
+    const msg = await dbAddMessage(chat, 'assistant', fillUser(normalizeSpeechFormat(greeting)));
     state.messages.push(msg);
   }
   await dbTouchChat(chat);
