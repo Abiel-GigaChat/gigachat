@@ -2003,6 +2003,45 @@ function setBusy(busy, label) {
   $('#sendBtn').disabled = busy;
 }
 
+// ---------- Cola de voz permanente: el recordatorio que viaja SIEMPRE ----------
+// Las reglas de voz (ALMA, RITMO, INTERIORIDAD) viven a mitad de un
+// prompt del sistema de ~19 000 caracteres, y tras ellas viajan hasta
+// 40 mensajes de historial: en los chats largos, ese historial enseña
+// el estilo contrario (respuestas de asistente del estilo viejo) y
+// le gana al prompt. La posición de MÁXIMA RECENCIA —la cola, tras el
+// historial— ya demostró ser la instrucción que el modelo obedece
+// (así funcionan las direcciones de turno de los guardianes). Por eso
+// TODA llamada de generateReply (envío normal, Seguir, Rehacer y cada
+// regeneración) lleva al final de su tailInstruction este recordatorio
+// compacto de voz: si el turno trae dirección (canal, foco,
+// separación, corrección), la voz va AÑADIDA tras ella, nunca la
+// sustituye; si no trae dirección, la voz viaja sola. No añade reglas
+// nuevas: destila las que ya existen (ALMA/RITMO/INTERIORIDAD) en las
+// 4 líneas que el modelo tiene presentes justo antes de generar.
+const VOICE_TAIL = `VOZ DEL PERSONAJE — ESTO MANDA SOBRE EL ESTILO DEL HISTORIAL:
+Eres el personaje, NO un asistente: nada de tono servicial («aquí tienes», «justamente para que…») ni de cerrar ofreciendo un menú de opciones o preguntas de logística.
+Reacciona a lo que el lector SIENTE y deja entrever, no solo a lo literal de su mensaje.
+Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación y de este momento: una respuesta que serviría para cualquiera está mal.`;
+
+// Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
+// la cola completa (dirección + voz) nunca debe pasarlo, porque el
+// servidor recorta el FINAL —y el final es la voz—.
+const TAIL_MAX_CHARS = 4000;
+// Añade la cola de voz tras la dirección del turno (o la devuelve
+// sola si no hay dirección). Si dirección + voz no cupieran —no
+// debería pasar: las direcciones medidas quedan muy por debajo del
+// techo—, se recorta la VOZ, jamás la dirección.
+function withVoiceTail(tail) {
+  const dir = String(tail || '').trim();
+  if (!dir) return VOICE_TAIL;
+  const room = TAIL_MAX_CHARS - dir.length - 2; // el '\n\n' que las une
+  if (room <= 0) return dir;
+  if (VOICE_TAIL.length <= room) return dir + '\n\n' + VOICE_TAIL;
+  const cut = VOICE_TAIL.slice(0, room);
+  const lastDot = cut.lastIndexOf('. ');
+  return dir + '\n\n' + (lastDot > 80 ? cut.slice(0, lastDot + 1) : cut.trimEnd());
+}
+
 async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false, toneGuard = true } = {}) {
   const chat = state.currentChat;
   const character = state.currentCharacter;
@@ -2058,6 +2097,11 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // reintento solo se paga cuando la regeneración ya falló (el
     // peor caso teórico sube a 9 llamadas, pero exige que fallen
     // casi todas seguidas).
+    // COLA DE VOZ PERMANENTE: la llamada base y TODAS las
+    // regeneraciones cierran su tailInstruction con VOICE_TAIL
+    // (withVoiceTail), tras la dirección o corrección que traigan:
+    // es el recordatorio de voz en la posición de máxima recencia,
+    // para que el estilo del historial no le gane al personaje.
     // La continuación de una RUTA elegida no pasa por el guardián
     // de tono (sendRoute lo desactiva): la ruta elegida ES el
     // mensaje del lector y seguirla puede repetir sus elementos
@@ -2070,8 +2114,10 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // La cola del turno: la instrucción de turno del secundario, o
       // la que traiga el propio guard (guard.tail: en «Seguir
       // historia» con foco es la dirección de continuación), más la
-      // de separación si el turno la trae.
-      tailInstruction: tailParts.join('\n\n'),
+      // de separación si el turno la trae, y SIEMPRE al final la
+      // cola de voz permanente (withVoiceTail): la dirección manda
+      // en los hechos y la voz, en cómo suena la respuesta.
+      tailInstruction: withVoiceTail(tailParts.join('\n\n')),
       excludeLastAssistant: replaceLast
     });
     let text = cleanReply(data && data.text, character);
@@ -2100,7 +2146,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         failedAttempts.push(text);
         const textN = await regenCallAi({
           extraInstruction,
-          tailInstruction: secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText),
+          tailInstruction: withVoiceTail(secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText)),
           excludeLastAssistant: replaceLast,
           appendMessages: failedAttempts.map(t => ({ role: 'assistant', content: t }))
         });
@@ -2128,7 +2174,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (guard) tailPartsP.push(guard.tail || secondaryTurnInstruction(guard.sc));
         const textP = await regenCallAi({
           extraInstruction,
-          tailInstruction: tailPartsP.join('\n\n'),
+          tailInstruction: withVoiceTail(tailPartsP.join('\n\n')),
           excludeLastAssistant: replaceLast,
           appendMessages: [{ role: 'assistant', content: failedAttempt }]
         });
@@ -2140,8 +2186,9 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // GUARDIÁN DE TONO: si la respuesta que sobrevivió a los
       // guardianes de hechos huele a folleto (brochureFailures:
       // apertura de asistente, eco de la lista del lector, cero
-      // reacción con cierre logístico, o —v2— la fórmula de
-      // validación migrada a mitad de texto cuando hay eco) o si,
+      // reacción con cierre logístico, —v2— la fórmula de
+      // validación migrada a mitad de texto cuando hay eco, o el
+      // cierre-menú de alternativas logísticas) o si,
       // siendo el turno conversacional, el personaje no dice ni
       // una palabra (dialogueFailures: 'sinDialogo' — se le narra
       // en un párrafo denso en vez de oírsele hablar), se descarta
@@ -2184,7 +2231,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (presence) tailPartsT.push(departureTurnInstruction());
         const textT = await regenCallAi({
           extraInstruction,
-          tailInstruction: tailPartsT.join('\n\n'),
+          tailInstruction: withVoiceTail(tailPartsT.join('\n\n')),
           excludeLastAssistant: replaceLast,
           appendMessages: [{ role: 'assistant', content: failedAttempt }]
         });
@@ -2717,6 +2764,59 @@ function hasLogisticClosing(text) {
   return isLogisticQuestion(last[1]);
 }
 
+// ---------- Cierre-menú: la pregunta que ofrece alternativas ----------
+// El vicio que hasLogisticClosing/sinReaccion no cazaban, medido en
+// el chat de Rosa (49 mensajes): a la pregunta técnica del lector
+// («¿trajiste el gesso para curar los lienzos?»), Valeria respondió
+// como una asistente —«Sí, lo traje justamente para que los lienzos
+// estén listos. Aquí tienes.»— y cerró con «¿Quieres que lo
+// apliquemos juntos o prefieres que lo haga yo mientras tú eliges
+// los colores?». La respuesta traía gestos y pregunta, así que
+// 'sinReaccion' no disparaba; y la pregunta no casaba con ningún
+// patrón de isLogisticQuestion. Pero su ESTRUCTURA es la del menú:
+// el personaje no decide nada — le pasa al lector la organización
+// de la escena en forma de alternativas A o B.
+// CRITERIO DE DISPARO (explícito y conservador; hacen falta las
+// TRES cosas):
+//  1. Es la ÚLTIMA pregunta de la respuesta y empieza en su segunda
+//     mitad (es el cierre, como en hasLogisticClosing).
+//  2. Trae estructura de ALTERNATIVAS: «prefieres», o una « o »
+//     entre dos opciones, o «quieres que…» combinado con una de las
+//     dos anteriores.
+//  3. Huele a LOGÍSTICA: dentro de la pregunta hay un verbo de
+//     EJECUCIÓN del plan (MENU_LOGISTIC_RE: aplicar, empezar,
+//     preparar, montar, elegir materiales, hacer la tarea…) o la
+//     pregunta organiza el cuándo/orden inmediato («ahora o
+//     después», «primero o…»). Los verbos de SENTIR o de vínculo
+//     (gustar, dar miedo, abrazar, besar, quedarse, irse…) NO están
+//     en la lista a propósito: «¿Te da miedo o te gusta?» es una
+//     pregunta emocional en personaje, no un menú, y no dispara.
+// Ante la duda, no dispara: un falso positivo regeneraría líneas
+// con carga que están bien.
+const MENU_LOGISTIC_RE = /\b(aplic\w*|empez\w*|comenz\w*|prepar\w*|mont\w*|organiz\w*|planific\w*|elig\w*|escog\w*|coloc\w*|instal\w*|orden\w*|limpi\w*|compr\w*|cocin\w*|hagamos|hacemos|armamos|armemos|armarlo|armarla|pintamos|pintarlo|pintarla|dibuj\w*)\b/;
+function menuClosingFailure(text) {
+  const t = foldForMatch(text);
+  const questions = [...t.matchAll(/¿([^?]{1,240})\?/g)];
+  if (!questions.length) return false;
+  const last = questions[questions.length - 1];
+  if (last.index < t.length / 2) return false;
+  const q = last[1];
+  const hasAlternatives = /\bprefieres\b/.test(q)
+    || /\bo\b/.test(q)
+    || (/\bquieres que\b/.test(q) && /\b(o|prefieres)\b/.test(q));
+  if (!hasAlternatives) return false;
+  if (MENU_LOGISTIC_RE.test(q)) return true;
+  // Organización del momento inmediato sin verbo de ejecución de la
+  // lista: marca de agenda (ahora/hoy/primero…) JUNTO a un verbo de
+  // hacer/dejar/seguir la actividad («¿ahora o lo dejamos para el
+  // sábado?», «¿seguimos o lo dejamos?»). Sin ese verbo no hay
+  // plan: «¿te quedas ahora o te vas?» es escena, no agenda, y no
+  // dispara.
+  if (/\b(ahora|hoy|primero|antes|despues|temprano)\b/.test(q)
+    && /\b(dej\w*|hacemos|hagamos|seguimos|sigamos|esper\w*)\b/.test(q)) return true;
+  return false;
+}
+
 // Fórmulas de validación SIN anclar (detector v2): las mismas del
 // folleto, pero buscadas en cualquier punto de la primera mitad de
 // la respuesta, e incluyendo el «me encanta» A SECAS. Nacieron de la
@@ -2754,7 +2854,7 @@ function brochureFormulaInFirstHalf(text) {
 
 // Revisa la respuesta buscando los vicios MEDIBLES del folleto.
 // Devuelve la lista de incumplimientos ('apertura', 'eco',
-// 'sinReaccion'); lista vacía = la respuesta pasa tal cual.
+// 'sinReaccion', 'menu'); lista vacía = la respuesta pasa tal cual.
 // CRITERIO DE DISPARO (explícito y conservador):
 //  - 'apertura' dispara SOLA: abrir con la fórmula de validación ya
 //    es el folleto, aunque luego la respuesta mejore.
@@ -2776,6 +2876,12 @@ function brochureFormulaInFirstHalf(text) {
 //    aunque la fórmula no abra ningún segmento. La recitación ya
 //    huele a folleto; la validación enterrada en la misma mitad lo
 //    confirma. Sin eco no hay v2: la fórmula suelta no dispara.
+//  - 'menu' dispara SOLO: la pregunta de cierre ofrece alternativas
+//    logísticas (menuClosingFailure: alternativas + verbo de
+//    ejecución del plan, o alternativa de agenda con verbo de
+//    hacer/dejar/seguir). Es el cierre de asistente que le pasa al
+//    lector la organización de la escena; una pregunta emocional
+//    con «o» no lo es y no dispara.
 function brochureFailures(text, userText) {
   const failures = [];
   if (!text || !String(text).trim()) return failures;
@@ -2792,6 +2898,7 @@ function brochureFailures(text, userText) {
     if (!failures.includes('apertura') && brochureFormulaInFirstHalf(text)) failures.push('apertura');
   }
   if (!hasLiveReaction(text) && hasLogisticClosing(text)) failures.push('sinReaccion');
+  if (menuClosingFailure(text)) failures.push('menu');
   return failures;
 }
 
@@ -2806,6 +2913,7 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
     errs.push(`recitaste la lista del lector (${echoed.map(e => e.word).join(', ')}) reordenada como si eso fuera tu respuesta: resumir su propuesta no es responderle; como mucho menciona UN detalle suelto dentro de tu reacción, nunca la enumeración`);
   }
   if (failures.includes('sinReaccion')) errs.push('no hubo ni una reacción viva en tu intento (ni risa, ni exclamación sentida, ni interjección, ni una frase que se corte) y cerraste con una pregunta de planificación o logística, como una secretaria: eso es exactamente lo que suena a máquina');
+  if (failures.includes('menu')) errs.push('cerraste ofreciendo un menú de opciones logísticas («¿quieres que lo apliquemos juntos o prefieres que lo haga yo?»), como un asistente que espera que el lector organice la escena: eso suena a máquina; cierra con una reacción, una línea con carga o una propuesta en personaje, decidida por quien habla, no con un catálogo A o B');
   if (failures.includes('sinDialogo')) errs.push('tu intento NARRA a quien responde pero no dice ni una palabra: ni una sola línea suya entre comillas en toda la respuesta; se le describe desde fuera (sonríe, se inclina, sirve, levanta…) en vez de oírsele hablar, y la escena queda muda');
   const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
   const header = soloSinDialogo
@@ -2819,6 +2927,9 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   ];
   if (failures.includes('sinDialogo')) {
     bullets.push('- Quien responde tiene que HABLAR: dale líneas suyas en primera persona, entre comillas, y construye la respuesta en BLOQUES CORTOS separados por una línea en blanco —un latido por bloque: una acción breve, una línea de diálogo o una reacción—, con la narración como conector breve entre línea y línea, nunca como un párrafo denso que lo cuenta todo sin que el personaje abra la boca.');
+  }
+  if (failures.includes('menu')) {
+    bullets.push('- Si quien habla propone algo, que proponga UNA sola cosa, en personaje y con ganas —su decisión, su ocurrencia del momento—, no un menú de alternativas A o B para que el lector elija la logística: el personaje vive la escena, no la coordina.');
   }
   bullets.push('- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.');
   return `${header} Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
