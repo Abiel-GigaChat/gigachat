@@ -47,7 +47,7 @@ const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
 const MAX_HISTORY_MESSAGES = 40; // mensajes de historial que se reenvían tras el sistema
 const MAX_CONTENT_CHARS = 4000; // por mensaje
-const MAX_SYSTEM_CHARS = 9000; // el prompt trae narración, humanidad, vínculo, persona, secundarios y memoria
+const MAX_SYSTEM_CHARS = 20000; // el prompt trae dirección/reparto, narración, humanidad, vínculo, persona del usuario, secundarios y memoria; medido en el peor caso realista (todo lleno + instrucción de turno) ≈14 350 caracteres: con 9 000 el corte amputaba la memoria, el vínculo, el MARCO +18 y la instrucción de turno, que van al final
 // GPT-OSS razona antes de responder y ese razonamiento cuenta dentro del
 // límite de tokens: con un límite bajo puede gastarlo todo pensando y
 // devolver el contenido vacío. El límite es un techo, no una meta: la
