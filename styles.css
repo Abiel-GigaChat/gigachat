@@ -261,8 +261,23 @@ span.persona-avatar{
   background:var(--card2); border:1px solid var(--border); color:var(--text);
   border-radius:8px; width:24px; height:24px; line-height:1;
 }
-.bot-actions{display:flex; gap:.4rem; margin:.1rem 0 .3rem;}
-.bot-actions .btn{font-size:.8rem; padding:.35em .9em;}
+/* Barra de acciones fija del chat (Rehacer / Seguir historia /
+   Rutas a elegir + variantes del último mensaje del bot): vive
+   sobre el cuadro de escribir, siempre visible dentro del chat.
+   Lleva el divisor que antes tenía .composer, para que barra y
+   cuadro formen una sola zona fija al pie de la vista. */
+.chat-actions{
+  display:flex; align-items:center; gap:.4rem; flex-wrap:wrap;
+  border-top:1px solid var(--border); margin-top:.4rem; padding-top:.6rem;
+}
+.chat-actions .btn{font-size:.8rem; padding:.35em .9em;}
+.chat-actions .btn:disabled{cursor:default;}
+.actions-versions{display:flex; align-items:center; gap:.5rem; font-size:.78rem; color:var(--muted);}
+.actions-versions button{
+  background:var(--card2); border:1px solid var(--border); color:var(--text);
+  border-radius:8px; width:24px; height:24px; line-height:1;
+}
+.actions-versions button:disabled{opacity:.4;}
 .typing{color:var(--muted); font-size:.88rem; padding:.35rem .2rem; font-style:italic;}
 .typing::after{content:"…"; animation:blink 1.2s infinite;}
 @keyframes blink{0%,100%{opacity:.2}50%{opacity:1}}
@@ -295,8 +310,7 @@ span.persona-avatar{
 .route-error p{margin:0; color:var(--muted); font-size:.9rem; line-height:1.45;}
 .route-error .btn{align-self:flex-start;}
 .composer{
-  display:flex; gap:.5rem; align-items:flex-end; padding-top:.6rem;
-  border-top:1px solid var(--border); margin-top:.4rem;
+  display:flex; gap:.5rem; align-items:flex-end; padding-top:.5rem;
 }
 .composer textarea{flex:1;}
 .send-btn{flex:0 0 auto; padding:.75em 1.3em;}
