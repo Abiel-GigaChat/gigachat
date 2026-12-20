@@ -278,6 +278,22 @@ span.persona-avatar{
   flex:0 0 auto; background:var(--card2); border:1px solid var(--border); color:var(--accent2);
   border-radius:14px; padding:0 .8rem; font-size:1rem;
 }
+.route-option .route-send{
+  display:flex; flex-direction:column; align-items:flex-start; gap:.35rem;
+}
+.route-tag{
+  font-size:.66rem; font-weight:700; letter-spacing:.05em; text-transform:uppercase;
+  padding:.18em .65em; border-radius:999px; border:1px solid var(--border);
+  color:var(--muted); background:var(--card2);
+}
+.route-option.route-buena .route-tag{color:#86e3a1; border-color:rgba(134,227,161,.45);}
+.route-option.route-mala .route-tag{color:#ff9d9d; border-color:rgba(255,157,157,.45);}
+.route-error{
+  display:flex; flex-direction:column; gap:.55rem; background:var(--card);
+  border:1px solid var(--border); border-radius:14px; padding:.8rem .9rem;
+}
+.route-error p{margin:0; color:var(--muted); font-size:.9rem; line-height:1.45;}
+.route-error .btn{align-self:flex-start;}
 .composer{
   display:flex; gap:.5rem; align-items:flex-end; padding-top:.6rem;
   border-top:1px solid var(--border); margin-top:.4rem;
