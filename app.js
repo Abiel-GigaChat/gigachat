@@ -1489,8 +1489,14 @@ function buildSystemPrompt(extraInstruction) {
     parts.push(plines.join('\n'));
   }
   if (state.storyCharacters.length) {
-    parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes). Cuando el lector nombre a uno, le hable o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y sus palabras exactas entre comillas, con su personalidad y el mismo formato de escritura. El personaje principal (${c.name}) solo reacciona después, brevemente:
-${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}`);
+    const s0 = state.storyCharacters[0].name;
+    parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes): cada uno tiene su PROPIA voz e identidad, distinta de la del personaje principal (${c.name}):
+${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}
+REGLAS DE LOS SECUNDARIOS (obligatorias):
+- Cuando el lector nombre a uno, le hable, le escriba o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y su personalidad, con el mismo formato de escritura.
+- Un mensaje DIRIGIDO a un secundario lo responde ESE secundario, jamás el personaje principal: ${c.name} no contesta mensajes ajenos, no se hace pasar por el destinatario ni confunde a quién iba dirigido. Si el mensaje es un SMS, un WhatsApp, una llamada o una nota PARA un secundario, la respuesta es la de ese secundario EN ESE MISMO CANAL.
+- ATRIBUCIÓN: cuando hable un secundario debe quedar evidente que es ESE personaje quien habla, con su nombre limpio al frente de su intervención. En persona, la narración lo nombra justo antes de su diálogo: ${s0} responde: "su diálogo". Por celular, primero una acotación breve ([Te llega un mensaje de ${s0}]) y el texto del mensaje entre asteriscos (*su mensaje*).
+- El personaje principal (${c.name}) solo reacciona DESPUÉS, brevemente, y solo si la escena lo pide de verdad; si no aporta nada, la respuesta es entera del secundario.`);
   }
   if (chat?.memory?.trim()) {
     parts.push(`MEMORIA PERMANENTE de esta historia (instrucciones del lector, respétalas siempre):\n${chat.memory.trim()}`);
@@ -1661,6 +1667,68 @@ async function generateReply({ replaceLast = false, extraInstruction = '' } = {}
   }
 }
 
+// ---------- Turno de un personaje secundario ----------
+// Si el lector nombra a un personaje secundario de ESTE chat en su
+// mensaje (le habla, le escribe un SMS, lo pone como destinatario…),
+// la respuesta de ese turno la protagoniza ESE secundario. Sin este
+// refuerzo determinista, el modelo tendía a responder siempre como
+// el personaje principal, incluso robándole mensajes dirigidos a
+// otro (un SMS para la secundaria lo contestaba la principal como
+// si fuera suyo). La detección es local y la orden viaja como
+// extraInstruction —el mismo mecanismo de las instrucciones OOC y
+// de las rutas—, que queda al FINAL del prompt del sistema, donde
+// el modelo más la obedece.
+//
+// Regla de desempate si se nombran varios secundarios: manda el
+// nombre que aparece PRIMERO en el texto; si dos nombres coinciden
+// en la misma posición (uno es el comienzo del otro, p. ej. «Ana»
+// y «Ana María»), manda el más largo, que es el más específico.
+// La coincidencia es insensible a mayúsculas y a acentos (á→a,
+// é→e…), así que «VALERIA», «valeria» y «Valéria» detectan igual.
+// El nombre del personaje PRINCIPAL nunca dispara la detección:
+// él es el destinatario por defecto y no es un secundario.
+const FOLD_MAP = { 'á': 'a', 'é': 'e', 'í': 'i', 'ó': 'o', 'ú': 'u', 'ü': 'u', 'à': 'a', 'è': 'e', 'ì': 'i', 'ò': 'o', 'ù': 'u', 'ä': 'a', 'ë': 'e', 'ï': 'i', 'ö': 'o', 'ÿ': 'y', 'ç': 'c' };
+function foldForMatch(s) {
+  // Sustitución carácter a carácter (1:1): las posiciones en el
+  // texto plegado coinciden con las del texto original.
+  return String(s || '').toLowerCase().replace(/[^\x00-\x7F]/g, ch => FOLD_MAP[ch] || ch);
+}
+function escapeRegExp(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+function detectAddressedSecondary(text) {
+  if (!text || !state.storyCharacters.length) return null;
+  const hay = foldForMatch(text);
+  const mainFold = state.currentCharacter ? foldForMatch(state.currentCharacter.name) : '';
+  let best = null;
+  for (const sc of state.storyCharacters) {
+    const name = (sc.name || '').trim();
+    if (!name) continue;
+    const needle = foldForMatch(name);
+    if (!needle || needle === mainFold) continue;
+    // Nombre completo, no trozo de otra palabra: ni letra ni dígito
+    // pegados antes o después («Valeriana» no cuenta como «Valeria»).
+    const re = new RegExp('(^|[^\\p{L}\\p{N}])(' + escapeRegExp(needle) + ')(?![\\p{L}\\p{N}])', 'u');
+    const m = re.exec(hay);
+    if (!m) continue;
+    const pos = m.index + m[1].length;
+    if (!best || pos < best.pos || (pos === best.pos && needle.length > best.len)) {
+      best = { sc, pos, len: needle.length };
+    }
+  }
+  return best ? best.sc : null;
+}
+
+// La orden de turno para el secundario detectado: en esta respuesta
+// habla ÉL, con su voz y su ficha; el principal no responde por él.
+function secondaryTurnInstruction(sc) {
+  const mainName = state.currentCharacter?.name || 'el personaje principal';
+  return `INSTRUCCIÓN DE TURNO — HABLA UN PERSONAJE SECUNDARIO: en su último mensaje, el lector se dirige a ${sc.name} (personaje secundario de esta historia: ${sc.who}), NO a ${mainName}. En ESTA respuesta:
+- Protagoniza ${sc.name}: habla con SU voz, su personalidad y sus palabras, de principio a fin de la respuesta.
+- ${mainName} NO responde por ${sc.name}, NO contesta el mensaje dirigido a ${sc.name} ni se confunde con su destinatario. Como mucho, una acotación brevísima si la escena lo exige, sin quitarle la palabra a ${sc.name}.
+- Si el mensaje del lector es un SMS, un WhatsApp, una llamada o una nota PARA ${sc.name}, responde ${sc.name} EN ESE MISMO CANAL: si es un mensaje de celular, muéstralo como su mensaje entrante: primero la acotación [Te llega un mensaje de ${sc.name}] y luego su texto entre asteriscos (*su respuesta*).
+- Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
+- Mantén el formato de escritura y la brevedad habituales (vale el margen de ~90 palabras previsto cuando habla un secundario).`;
+}
+
 // ---------- Enviar / Rehacer / Seguir / Rutas ----------
 async function onSend() {
   const input = $('#composerInput');
@@ -1672,13 +1740,24 @@ async function onSend() {
   const msg = await dbAddMessage(state.currentChat, 'user', text);
   state.messages.push(msg);
   renderMessages(); scrollMessagesDown();
-  await generateReply();
+  // Si el mensaje nombra a un secundario, ese turno lo responde él.
+  const addressed = detectAddressedSecondary(text);
+  await generateReply(addressed ? { extraInstruction: secondaryTurnInstruction(addressed) } : {});
 }
 
 async function onRedo() {
   if (state.busy) return;
   hideRoutes();
-  await generateReply({ replaceLast: true });
+  // Rehacer conserva el destinatario del último mensaje del lector:
+  // si iba dirigido a un secundario, la nueva versión también la
+  // protagoniza ese secundario (si no, el rehacer repetiría el robo
+  // de turno que se quiere corregir).
+  const lastUser = [...state.messages].reverse().find(m => m.role === 'user');
+  const addressed = lastUser ? detectAddressedSecondary(lastUser.content) : null;
+  await generateReply({
+    replaceLast: true,
+    extraInstruction: addressed ? secondaryTurnInstruction(addressed) : ''
+  });
 }
 
 async function onContinue() {
