@@ -1576,6 +1576,31 @@ function buildSystemPrompt(extraInstruction) {
   · El lector suelta una broma a costa del personaje.
     ASÍ NO (folleto de IA): "Jaja, muy gracioso. Siempre tienes unas ocurrencias muy divertidas."
     ASÍ SÍ: "JAJAJA, nooo…" [Se tapa la cara, muerta de risa] "Eres lo peor, de verdad… *¿por qué le sigo contando mis cosas?*`);
+  // RITMO Y DIÁLOGO: el hueco estructural que ALMA no cubría. En
+  // vivo, Valeria «respondió» al plan de pintar con un solo párrafo
+  // denso que la NARRABA (sonríe, se inclina, sirve una copa, levanta
+  // la copa…) sin UNA SOLA línea suya entre comillas: se la describe,
+  // no se la oye. En el ejemplo de Emochi que trajo Abimael, Emma
+  // HABLA: diálogo en primera persona con acciones breves entre
+  // línea y línea, en bloques cortos. Por eso esta sección fija la
+  // ESTRUCTURA: latidos cortos y el diálogo como columna. La
+  // garantía local vive en el guardián de tono (dialogueFailures:
+  // sinDialogo), junto a brochureFailures.
+  parts.push(`RITMO Y DIÁLOGO (la ESTRUCTURA de cada respuesta, tan obligatoria como el formato):
+- Construye la respuesta en BLOQUES CORTOS separados por una línea en blanco: cada bloque es UN latido —una acción breve, UNA línea de diálogo o una reacción— y nada más. Nada de muros de texto: si un bloque pasa de dos o tres frases, casi seguro sobra narración.
+- EL DIÁLOGO ES LA COLUMNA: en una escena de conversación, quien responde HABLA, en primera persona y con líneas suyas entre comillas, una tras otra; la narración es solo el conector breve entre línea y línea (un gesto, una mirada, un silencio). Lo que el personaje siente, piensa y decide se oye en SU VOZ.
+- PROHIBIDO el párrafo único y denso que lo cuenta todo —lo que hizo, lo que sintió, lo que propone— sin que el personaje diga ni una palabra: eso es un resumen de asistente sobre el personaje, no el personaje en escena. Si la escena es de conversación y tu respuesta no trae ni una línea hablada de quien responde, está mal construida: rehazla hablando.
+- EJEMPLO de estructura (quédate con el RITMO —bloques cortos, el diálogo al centro—, NO con sus frases, que son de otra escena):
+
+[Se le ilumina la mirada]
+
+"¿¡De verdad lo dices!?"
+
+Se ríe bajito, negando con la cabeza.
+
+"Ven… siéntate aquí conmigo y cuéntamelo desde el principio, sin saltarte nada."
+
+*esto no me lo creo todavía*`);
   const persona = myPersona();
   if (persona) {
     const subject = persona.name || 'El personaje del usuario';
@@ -1932,9 +1957,14 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     if (toneGuard) {
       // GUARDIÁN DE TONO: si la respuesta que sobrevivió a los
       // guardianes de hechos huele a folleto (brochureFailures:
-      // apertura de asistente, eco de la lista del lector, o cero
-      // reacción con cierre logístico), se descarta y se regenera
-      // UNA sola vez: el intento fallido viaja como último mensaje
+      // apertura de asistente, eco de la lista del lector, cero
+      // reacción con cierre logístico, o —v2— la fórmula de
+      // validación migrada a mitad de texto cuando hay eco) o si,
+      // siendo el turno conversacional, el personaje no dice ni
+      // una palabra (dialogueFailures: 'sinDialogo' — se le narra
+      // en un párrafo denso en vez de oírsele hablar), se descarta
+      // y se regenera UNA sola vez: el intento fallido viaja como
+      // último mensaje
       // del asistente y la cola es la corrección que nombra los
       // vicios, seguida de las direcciones de los otros frentes si
       // el turno las traía (la de secundario y la de separación),
@@ -1951,7 +1981,19 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // historia, el último que escribió antes de continuar.
       const lastUserMsg = [...state.messages].reverse().find(m => m.role === 'user');
       const toneUserText = lastUserMsg ? lastUserMsg.content : '';
-      const toneFailures = brochureFailures(text, toneUserText);
+      // Tono = folleto (brochureFailures) + escena muda
+      // (dialogueFailures). Si el turno ya trae dueño por los
+      // guardianes de hechos (guard: secundario dirigido o foco
+      // derivado), es conversacional por construcción y el chequeo
+      // de diálogo se aplica aunque el mensaje suelto no traiga
+      // señales (addressed); y se juzga contra el mensaje que fijó
+      // el turno (guard.userText), no contra el último del lector:
+      // en «Seguir historia» con foco de canal, la continuación
+      // trae el SMS del secundario y su voz entre asteriscos solo
+      // se reconoce como voz si el texto de referencia es el
+      // mensaje de canal que puso el foco.
+      const toneFailures = [...brochureFailures(text, toneUserText),
+        ...dialogueFailures(text, guard ? guard.userText : toneUserText, { addressed: !!guard })];
       if (toneFailures.length) {
         const failedAttempt = text;
         try {
@@ -2303,6 +2345,22 @@ function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') 
 // respuesta tibia pero sin esos tres vicios pasa, y una respuesta
 // con mucha alma podría rozar un criterio si recita sin querer; por
 // eso los umbrales son conservadores y la regeneración es una sola.
+// v2 (tanda RITMO Y DIÁLOGO): la siguiente prueba en vivo mostró
+// los dos huecos siguientes. (1) Las fórmulas prohibidas MIGRARON
+// a mitad de texto («…con la idea Me encanta. …suena perfecto»),
+// fuera del alcance del detector de apertura: ahora, si hay 'eco'
+// y cualquier fórmula de validación aparece en la primera mitad,
+// también es 'apertura' (brochureFormulaInFirstHalf). (2) El hueco
+// estructural mayor: la respuesta no traía NI UNA línea de diálogo
+// —a la personaje se la narraba en un párrafo denso en vez de
+// oírsele hablar, al contrario que en Emochi, donde la respuesta es
+// conversación en bloques cortos—. El prompt ganó la sección
+// RITMO Y DIÁLOGO (latidos, el diálogo como columna) y el guardián,
+// el chequeo dialogueFailures ('sinDialogo'): en un turno
+// conversacional, una respuesta sin ninguna línea hablada de quien
+// responde se descarta y se regenera con la corrección que lo
+// nombra. Mismo bloque, misma única regeneración, mismo orden
+// hechos → tono.
 
 // Fórmulas de validación de asistente PROSCRITAS como apertura. La
 // lista nace de la fórmula real cazada en vivo («Me encanta esa
@@ -2478,6 +2536,41 @@ function hasLogisticClosing(text) {
   return isLogisticQuestion(last[1]);
 }
 
+// Fórmulas de validación SIN anclar (detector v2): las mismas del
+// folleto, pero buscadas en cualquier punto de la primera mitad de
+// la respuesta, e incluyendo el «me encanta» A SECAS. Nacieron de la
+// prueba en vivo tras el guardián v1: las fórmulas prohibidas
+// MIGRARON a mitad de texto («…sus ojos brillan con la idea Me
+// encanta. Se inclina ligeramente… Dos caballetes, un lienzo y un
+// buen Malbec... suena perfecto»), donde el detector de apertura
+// —que solo vigila comienzos de segmento— no las veía. Por eso esta
+// lista NUNCA dispara sola: solo agrava un 'eco' ya detectado (ver
+// brochureFailures). Una respuesta con alma que diga «me encanta»
+// tarde y sin recitar la lista del lector NO dispara nada.
+const BROCHURE_FORMULAS_ANYWHERE = [
+  /\bme encanta\b/,
+  /\bsuena (perfecto|perfecta|genial|maravilloso|maravillosa|increible|de maravilla)\b/,
+  /\bque (buena|gran|maravillosa|genial|estupenda) (idea|noticia|propuesta)\b/,
+  /\bque idea tan (buena|genial|maravillosa|estupenda)\b/,
+  /\bme parece (perfecto|perfecta|genial|maravilloso|maravillosa|estupendo|estupenda)\b/,
+  /\bes una (idea|noticia|propuesta) (maravillosa|genial|excelente|increible|perfecta|estupenda)\b/
+];
+
+// ¿Aparece alguna fórmula de validación en la PRIMERA MITAD de la
+// respuesta? Cuenta si la fórmula EMPIEZA antes de la mitad del
+// texto (aunque la cruce): lo que se juzga es dónde cae la
+// validación, no que quepa entera en la mitad. La segunda mitad
+// queda fuera a propósito: validar tarde, con la reacción ya dada
+// y la escena avanzada, es conversación normal, no folleto.
+function brochureFormulaInFirstHalf(text) {
+  const t = foldForMatch(text);
+  const half = Math.ceil(t.length / 2);
+  return BROCHURE_FORMULAS_ANYWHERE.some(re => {
+    const m = re.exec(t);
+    return !!m && m.index < half;
+  });
+}
+
 // Revisa la respuesta buscando los vicios MEDIBLES del folleto.
 // Devuelve la lista de incumplimientos ('apertura', 'eco',
 // 'sinReaccion'); lista vacía = la respuesta pasa tal cual.
@@ -2495,15 +2588,27 @@ function hasLogisticClosing(text) {
 //    logística. Una respuesta sobria con una pregunta logística
 //    final pero con reacción al abrir no dispara; una respuesta sin
 //    reacción que cierra con curiosidad genuina tampoco.
+//  - v2 — 'apertura' AMPLIADA (la fórmula migrada): si dispara
+//    'eco' Y ADEMÁS aparece cualquier fórmula de validación
+//    (BROCHURE_FORMULAS_ANYWHERE, «me encanta» a secas incluido) en
+//    la primera mitad de la respuesta, también es 'apertura',
+//    aunque la fórmula no abra ningún segmento. La recitación ya
+//    huele a folleto; la validación enterrada en la misma mitad lo
+//    confirma. Sin eco no hay v2: la fórmula suelta no dispara.
 function brochureFailures(text, userText) {
   const failures = [];
   if (!text || !String(text).trim()) return failures;
   if (brochureOpeningFailure(text)) failures.push('apertura');
   const { items, echoed } = echoedListItems(text, userText);
+  let ecoFires = false;
   if (echoed.length >= 3 && echoed.length * 2 >= items.length) {
     const byPos = [...echoed].sort((a, b) => a.pos - b.pos);
     const span = byPos[byPos.length - 1].pos - byPos[0].pos;
-    if (echoed.length >= 4 || span <= 160) failures.push('eco');
+    if (echoed.length >= 4 || span <= 160) ecoFires = true;
+  }
+  if (ecoFires) {
+    failures.push('eco');
+    if (!failures.includes('apertura') && brochureFormulaInFirstHalf(text)) failures.push('apertura');
   }
   if (!hasLiveReaction(text) && hasLogisticClosing(text)) failures.push('sinReaccion');
   return failures;
@@ -2520,12 +2625,129 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
     errs.push(`recitaste la lista del lector (${echoed.map(e => e.word).join(', ')}) reordenada como si eso fuera tu respuesta: resumir su propuesta no es responderle; como mucho menciona UN detalle suelto dentro de tu reacción, nunca la enumeración`);
   }
   if (failures.includes('sinReaccion')) errs.push('no hubo ni una reacción viva en tu intento (ni risa, ni exclamación sentida, ni interjección, ni una frase que se corte) y cerraste con una pregunta de planificación o logística, como una secretaria: eso es exactamente lo que suena a máquina');
-  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR SUENA A FOLLETO DE IA Y QUEDA DESCARTADO. Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
-- Abre con la REACCIÓN viva de quien habla: lo que siente y hace ANTES de procesar lo que el lector dijo —un gesto, una risa que se le escapa, una frase que se corta, una exclamación sentida—. La emoción se muestra; no se declara ni se valida con fórmulas.
-- NO repitas la enumeración del lector: aporta algo TUYO que él no dijo —un detalle propio, un recuerdo, una condición, una broma, una duda— en vez de resumir su propuesta.
-- Textura humana de verdad: ritmo irregular, alguna interjección o muletilla de la personalidad de quien habla si el momento lo pide, y longitud viva (a veces basta una línea; no hace falta el párrafo completo y redondo).
-- NO cierres con una pregunta de planificación o logística; termina en tu reacción, un gesto, una acción o una frase con ganas. Si preguntas algo, que nazca de la curiosidad genuina del personaje.
-- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.`;
+  if (failures.includes('sinDialogo')) errs.push('tu intento NARRA a quien responde pero no dice ni una palabra: ni una sola línea suya entre comillas en toda la respuesta; se le describe desde fuera (sonríe, se inclina, sirve, levanta…) en vez de oírsele hablar, y la escena queda muda');
+  const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
+  const header = soloSinDialogo
+    ? 'CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR NARRA AL PERSONAJE SIN DEJARLO HABLAR Y QUEDA DESCARTADO.'
+    : 'CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR SUENA A FOLLETO DE IA Y QUEDA DESCARTADO.';
+  const bullets = [
+    '- Abre con la REACCIÓN viva de quien habla: lo que siente y hace ANTES de procesar lo que el lector dijo —un gesto, una risa que se le escapa, una frase que se corta, una exclamación sentida—. La emoción se muestra; no se declara ni se valida con fórmulas.',
+    '- NO repitas la enumeración del lector: aporta algo TUYO que él no dijo —un detalle propio, un recuerdo, una condición, una broma, una duda— en vez de resumir su propuesta.',
+    '- Textura humana de verdad: ritmo irregular, alguna interjección o muletilla de la personalidad de quien habla si el momento lo pide, y longitud viva (a veces basta una línea; no hace falta el párrafo completo y redondo).',
+    '- NO cierres con una pregunta de planificación o logística; termina en tu reacción, un gesto, una acción o una frase con ganas. Si preguntas algo, que nazca de la curiosidad genuina del personaje.'
+  ];
+  if (failures.includes('sinDialogo')) {
+    bullets.push('- Quien responde tiene que HABLAR: dale líneas suyas en primera persona, entre comillas, y construye la respuesta en BLOQUES CORTOS separados por una línea en blanco —un latido por bloque: una acción breve, una línea de diálogo o una reacción—, con la narración como conector breve entre línea y línea, nunca como un párrafo denso que lo cuenta todo sin que el personaje abra la boca.');
+  }
+  bullets.push('- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.');
+  return `${header} Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
+${bullets.join('\n')}`;
+}
+
+// ---------- Guardián sinDialogo: que el personaje HABLE ----------
+// El hueco estructural que el guardián de tono v1 no miraba: una
+// respuesta puede no abrir con fórmula, no recitar la lista y hasta
+// traer una exclamación… y seguir siendo un resumen de asistente,
+// porque el personaje no dice NI UNA PALABRA: se le narra (sonríe,
+// se inclina, sirve una copa, levanta la copa, espera respuesta) en
+// un solo párrafo denso. La respuesta real que lo demostró, en el
+// chat de Rosa con Valeria en foco (variante 5/5): «Valeria sonríe,
+// sus ojos brillan con la idea Me encanta. Se inclina ligeramente,
+// tomando la botella y sirviéndote una copa. Dos caballetes, un
+// lienzo y un buen Malbec... suena perfecto. Podemos montar todo
+// bajo esa sombra de los árboles, poner un par de quesos
+// artesanales y dejar que el paisaje nos inspire. ¿Te parece si
+// empezamos ahora mismo? Levanta la copa, esperando tu respuesta…»
+// — cero líneas entre comillas: a Valeria se la DESCRIBE, no se la
+// OYE. En el ejemplo de Emochi, Emma HABLA: diálogo en primera
+// persona con acciones breves entre línea y línea. Este guardián
+// vive en el mismo bloque de tono de generateReply (mismo orden
+// hechos → tono, misma única regeneración, misma corrección por
+// cola): si el turno es conversacional y la respuesta no trae ni
+// una línea hablada de quien responde, se descarta y se regenera
+// con la corrección que lo nombra (brochureCorrectionInstruction
+// con el vicio 'sinDialogo').
+
+// ¿El mensaje del lector es un turno CONVERSACIONAL —le está
+// HABLANDO a un personaje en escena— y no pura narración suya?
+// CRITERIO (explícito y conservador; basta UNA señal):
+//  1. Trae diálogo entre comillas: el lector habla en la escena.
+//  2. Trae una pregunta (directa): espera una respuesta hablada.
+//  3. Nombra a un secundario definido en este chat
+//     (detectAddressedSecondary): el turno es de ese personaje.
+//  4. Nombra al personaje principal como INTERLOCUTOR: vocativo
+//     («Rosa, …», «¿Rosa?») o marco de habla cercano («le digo a
+//     Rosa», «a Rosa le pregunto…»). La mera mención en la
+//     narración del lector («pienso en Rosa mientras camino») NO
+//     cuenta: no le está hablando.
+//  5. Discurso dirigido sin nombre: marcos de habla en segunda
+//     persona («te digo:», «te propongo…») o propuesta compartida
+//     («tú y yo», «contigo») — el caso real de la captura: el plan
+//     de pintar se lo estaba DICIENDO a Valeria aunque no la
+//     nombrara en ese mensaje.
+// Fuera de esto —narración pura del lector, sin diálogo, sin
+// pregunta y sin destinatario— la respuesta puede ser narrativa
+// sin diálogo y este guardián no se mete.
+function mainAddressedAsInterlocutor(text) {
+  const main = state.currentCharacter?.name;
+  if (!main) return false;
+  const f = foldForMatch(text);
+  const needle = foldForMatch(main);
+  if (!needle) return false;
+  const esc = escapeRegExp(needle);
+  // Vocativo: el nombre seguido de coma, dos puntos o cierre de
+  // pregunta/exclamación («Rosa, escucha», «¿Rosa?», «Rosa: …»).
+  if (new RegExp('(^|[^\\p{L}\\p{N}])' + esc + '\\s*[,:\?¿!]', 'u').test(f)) return true;
+  // Marco de habla hacia el principal: un verbo de habla a ≤40
+  // caracteres del nombre, en cualquier orden («le digo a Rosa»,
+  // «a Rosa le pregunto»).
+  if (new RegExp('\\b(digo|pregunto|hablo|contesto|respondo|grito|susurro|murmuro|escribo|cuento)\\b[^.!?\\n]{0,40}\\b' + esc + '\\b', 'u').test(f)) return true;
+  if (new RegExp('\\ba ' + esc + '\\b[^.!?\\n]{0,40}\\b(digo|pregunto|hablo|contesto|respondo|cuento|muestro)\\b', 'u').test(f)) return true;
+  return false;
+}
+
+function isConversationalTurn(userText) {
+  const t = String(userText || '');
+  if (!t.trim()) return false;
+  if (/["“«][^"”»\n]{1,}/.test(t)) return true;
+  if (/\?/.test(t)) return true;
+  if (detectAddressedSecondary(t)) return true;
+  if (mainAddressedAsInterlocutor(t)) return true;
+  const f = foldForMatch(t);
+  if (/\b(te|le) (digo|pregunto|propongo|cuento|confieso)\b/.test(f)) return true;
+  if (/\b(digo|pregunto|respondo|grito|susurro|murmuro)\s*:/.test(f)) return true;
+  if (/\b(tu y yo|contigo)\b/.test(f)) return true;
+  return false;
+}
+
+// ¿La respuesta trae al menos UNA línea HABLADA de quien responde?
+// - En turnos de CANAL (isChannelTurn), la voz del personaje ES su
+//   texto entre asteriscos —el mensaje que llega al teléfono del
+//   lector—: cuenta como hablar y este guardián no dispara.
+// - En los demás turnos hace falta diálogo entre comillas FUERA de
+//   los tramos entre asteriscos: un pensamiento (*…*) no es hablar,
+//   y un diálogo citado DENTRO de un pensamiento tampoco es la voz
+//   del personaje en la escena.
+function replyHasSpokenVoice(text, userText) {
+  const raw = String(text || '');
+  if (!raw.trim()) return false;
+  if (isChannelTurn(userText) && /\*[^*\n]{2,}\*/.test(raw)) return true;
+  const outside = raw.replace(/\*[^*\n]*\*/g, ' ');
+  if (/"[^"\n]{2,}"/.test(outside)) return true;
+  if (/“[^”\n]{2,}”/.test(outside)) return true;
+  return false;
+}
+
+// Devuelve ['sinDialogo'] si el turno es conversacional y la
+// respuesta no deja hablar a quien responde; [] en caso contrario.
+// `addressed`: el turno ya trae dueño por la vía de los guardianes
+// de hechos (guard de generateReply: secundario dirigido o foco
+// derivado) — entonces el turno es conversacional por construcción,
+// aunque el mensaje suelto no traiga ninguna señal de la lista.
+function dialogueFailures(text, userText, { addressed = false } = {}) {
+  if (!text || !String(text).trim()) return [];
+  if (!addressed && !isConversationalTurn(userText)) return [];
+  return replyHasSpokenVoice(text, userText) ? [] : ['sinDialogo'];
 }
 
 // ---------- Foco persistente: con quién venía hablando el lector ----------
