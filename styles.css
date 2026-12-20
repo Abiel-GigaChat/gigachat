@@ -198,15 +198,26 @@ span.persona-avatar{
 /* ---------- Chat ---------- */
 .chat-view{display:flex; flex-direction:column; height:calc(100vh - 150px);}
 .chat-header{
-  display:flex; align-items:center; gap:.4rem; padding-bottom:.6rem;
+  display:grid; align-items:center; column-gap:.4rem;
+  grid-template-columns:auto auto minmax(0,1fr) auto;
+  grid-template-areas:
+    "back avatar name settings"
+    ". . bond bond";
+  padding-bottom:.6rem;
   border-bottom:1px solid var(--border); margin-bottom:.6rem;
 }
+.chat-header .back-btn{grid-area:back;}
+.chat-header .chat-char-avatar{grid-area:avatar;}
 .chat-title-btn{
-  flex:1; background:none; border:none; color:var(--text); font-weight:800; font-size:1.05rem;
+  grid-area:name; min-width:0;
+  background:none; border:none; color:var(--text); font-weight:800; font-size:1.05rem;
   text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
 }
+#chatSettingsBtn{grid-area:settings;}
 .chat-bond{
-  flex:0 0 auto; font-size:.72rem; font-weight:700; color:var(--accent2);
+  grid-area:bond; justify-self:start; min-width:0; max-width:100%;
+  margin-top:.2rem; overflow:hidden; text-overflow:ellipsis;
+  font-size:.72rem; font-weight:700; color:var(--accent2);
   background:var(--card2); border:1px solid var(--border); border-radius:999px;
   padding:.18rem .55rem; white-space:nowrap;
 }
