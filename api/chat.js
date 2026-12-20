@@ -3,11 +3,19 @@
 // La clave de la IA vive SOLO en variables de entorno del servidor (Vercel),
 // nunca llega al navegador.
 //
-// Cadena de proveedores: se intenta en orden y solo se avanza al
-// siguiente eslabón cuando el anterior agota su cupo (429). Los cupos
-// gratuitos de Groq son POR MODELO, así que cada modelo de Groq de la
-// cadena tiene su propio cupo diario, separado de los demás, con la
-// misma clave. El usuario nunca nota qué eslabón respondió.
+// Cadena de proveedores: se intenta en orden y se avanza al
+// siguiente eslabón cuando el anterior agota su cupo (429) o falla
+// con un error de SU lado (5xx, o fallo de red/timeout del intento).
+// La medición en vivo lo justificó: con cargas grandes un eslabón
+// devolvía 502 intermitentes mientras el siguiente respondía bien,
+// y detener la cadena ahí dejaba al usuario sin respuesta (y a las
+// regeneraciones correctivas del cliente sin su segundo intento).
+// Un 4xx que no sea 429 (p. ej. un 400 de petición inválida) SÍ
+// detiene la cadena: la petición está mal formada y repetirla en
+// otro proveedor no la arregla. Los cupos gratuitos de Groq son
+// POR MODELO, así que cada modelo de Groq de la cadena tiene su
+// propio cupo diario, separado de los demás, con la misma clave.
+// El usuario nunca nota qué eslabón respondió.
 //
 // Variables de entorno (Vercel → Settings → Environment Variables):
 //   AI_API_KEY   (obligatoria) clave del proveedor de IA
@@ -248,16 +256,29 @@ export default async function handler(req, res) {
   ];
 
   // Una llamada a un proveedor. Devuelve { text } o { detail, status,
-  // retryAfterSec } si el proveedor respondió con error HTTP.
+  // retryAfterSec } si el proveedor respondió con error HTTP. Un
+  // fallo de red o timeout del propio fetch NO se lanza: se
+  // convierte en un resultado de error 502, para que la cadena lo
+  // trate como lo que es —un fallo del lado de ese eslabón— y
+  // avance al siguiente en vez de tumbar la petición entera.
   const attempt = async (provider) => {
-    const upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Authorization': `Bearer ${provider.apiKey}`
-      },
-      body: JSON.stringify(provider.payload)
-    });
+    let upstream;
+    try {
+      upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${provider.apiKey}`
+        },
+        body: JSON.stringify(provider.payload)
+      });
+    } catch (netErr) {
+      return {
+        detail: `Fallo de red al contactar el proveedor: ${netErr?.message || netErr}`,
+        status: 502,
+        retryAfterSec: null
+      };
+    }
     const data = await upstream.json().catch(() => null);
     if (!upstream.ok) {
       const retryAfter = parseFloat(upstream.headers?.get?.('retry-after'));
@@ -335,35 +356,43 @@ export default async function handler(req, res) {
   };
 
   try {
-    // Se recorre la cadena en orden. Solo se avanza al siguiente
-    // eslabón cuando el anterior termina en error de cupo (429: el
-    // cupo diario agotado, o un límite por minuto que ni con el
-    // reintento se resolvió). Cualquier otro error (p. ej. un 500)
-    // detiene la cadena y mantiene el comportamiento de siempre,
-    // sin llamadas duplicadas.
-    const quotaErrors = [];
+    // Se recorre la cadena en orden. Se avanza al siguiente eslabón
+    // cuando el anterior termina en error de cupo (429: el cupo
+    // diario agotado, o un límite por minuto que ni con el reintento
+    // se resolvió) O en un error del lado del proveedor (5xx, que
+    // incluye el 502 sintético de un fallo de red/timeout en
+    // attempt): son fallos de ESE eslabón, no de la petición, y el
+    // siguiente puede responder bien (medido en vivo: 502
+    // intermitentes con cargas grandes en un eslabón mientras el
+    // siguiente contestaba a la primera). Un 4xx que no sea 429
+    // detiene la cadena: la petición está mal formada y repetirla
+    // en otro proveedor no la arregla.
+    const chainErrors = [];
     let outcome = null;
     for (let i = 0; i < chain.length; i++) {
       outcome = await runFlow(chain[i]);
       if (!outcome.errorResult) break;
-      if (outcome.errorResult.status !== 429) break;
-      quotaErrors.push(outcome.errorResult);
+      const st = outcome.errorResult.status;
+      if (st !== 429 && !(st >= 500)) break;
+      chainErrors.push(outcome.errorResult);
       if (i < chain.length - 1) {
-        console.error('Eslabón en límite (429); probando el siguiente de la cadena.');
+        console.error(`Eslabón falló (${st}); probando el siguiente de la cadena.`);
       }
     }
 
     if (outcome.errorResult) {
       if (outcome.errorResult.status === 429) {
-        // Todos los eslabones disponibles agotaron su cupo: recién
-        // ahora sale el mensaje amable. Si cualquiera marcó cupo
-        // diario, el mensaje es el de "límite de hoy" y no el de
-        // "unos minutos".
-        const daily = quotaErrors.find(isDailyLimit);
+        // El último eslabón cayó por cupo: recién ahora sale el
+        // mensaje amable. Si cualquiera de los 429 de la cadena
+        // marcó cupo diario, el mensaje es el de "límite de hoy" y
+        // no el de "unos minutos".
+        const daily = chainErrors.filter(e => e.status === 429).find(isDailyLimit);
         sendProviderError(daily
           ? { status: 429, detail: daily.detail }
           : outcome.errorResult);
       } else {
+        // Todos los eslabones fallaron (o uno detuvo la cadena con
+        // un 4xx): el mensaje amable de siempre.
         sendProviderError(outcome.errorResult);
       }
       return;
