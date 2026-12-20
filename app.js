@@ -461,6 +461,12 @@ function showView(name) {
   ['explorar', 'chats', 'crear', 'cuenta', 'character', 'chat'].forEach(v =>
     $('#view-' + v).classList.toggle('hidden', v !== name));
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.tab === name));
+  // En el chat, #main se bloquea (clase chat-mode): solo se desplazan los
+  // mensajes y la cabecera queda siempre visible. En el resto de vistas,
+  // #main es quien hace scroll, así que se devuelve arriba al cambiar.
+  const mainEl = $('#main');
+  mainEl.classList.toggle('chat-mode', name === 'chat');
+  mainEl.scrollTop = 0;
   window.scrollTo({ top: 0 });
   if (name === 'chats') renderChatList();
   if (name === 'cuenta') renderAccount();
