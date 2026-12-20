@@ -9,7 +9,7 @@ html,body{margin:0;padding:0;}
 body{
   background:var(--bg); color:var(--text);
   font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
-  min-height:100vh;
+  min-height:100vh; min-height:100dvh;
 }
 .hidden{display:none !important;}
 .muted{color:var(--muted);}
@@ -77,7 +77,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--accent); outline
 .field small{display:block; margin-top:.3em;}
 
 /* ---------- Layout app ---------- */
-#app{display:flex; flex-direction:column; min-height:100vh;}
+#app{display:flex; flex-direction:column; height:100vh; height:100dvh;}
 #topbar{
   position:sticky; top:0; z-index:20; background:rgba(14,14,19,.92);
   backdrop-filter:blur(8px); display:flex; justify-content:space-between; align-items:center;
@@ -86,7 +86,11 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--accent); outline
 .brand{display:flex; align-items:center; gap:.5rem; font-weight:800; font-size:1.1rem;}
 .topbar-user{font-size:.85rem; color:var(--muted); display:flex; align-items:center; gap:.5rem;}
 .topbar-user img{width:28px;height:28px;border-radius:50%;}
-#main{flex:1; width:100%; max-width:760px; margin:0 auto; padding:1rem 1rem 96px;}
+#main{flex:1; min-height:0; overflow-y:auto; width:100%; max-width:760px; margin:0 auto; padding:1rem 1rem 96px;}
+/* En la vista de chat, #main no se desplaza ni tiene padding: la vista del
+   chat ocupa exactamente todo el alto disponible y el único scroll es el
+   de los mensajes, así la cabecera del chat queda siempre visible. */
+#main.chat-mode{padding:0; overflow:hidden;}
 .view-title{font-size:1.35rem;}
 .view-subtitle{margin-top:1.6rem;}
 
@@ -196,14 +200,14 @@ span.persona-avatar{
 .reply-box input{flex:1;}
 
 /* ---------- Chat ---------- */
-.chat-view{display:flex; flex-direction:column; height:calc(100vh - 150px);}
+.chat-view{display:flex; flex-direction:column; height:100%; padding:1rem 1rem 96px;}
 .chat-header{
   display:grid; align-items:center; column-gap:.4rem;
   grid-template-columns:auto auto minmax(0,1fr) auto;
   grid-template-areas:
     "back avatar name settings"
     ". . bond bond";
-  padding-bottom:.6rem;
+  padding-bottom:.6rem; background:var(--bg);
   border-bottom:1px solid var(--border); margin-bottom:.6rem;
 }
 .chat-header .back-btn{grid-area:back;}
@@ -226,7 +230,7 @@ span.persona-avatar{
   background:var(--card2); border:1px solid var(--border); border-radius:12px;
   padding:.45rem .6rem; margin-bottom:.6rem; font-size:.85rem;
 }
-.messages{flex:1; overflow-y:auto; display:flex; flex-direction:column; gap:.55rem; padding:.2rem .1rem 0;}
+.messages{flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; display:flex; flex-direction:column; gap:.55rem; padding:.2rem .1rem 0;}
 .msg-row{display:flex; gap:.5rem; align-items:flex-start;}
 .msg-row.mine{flex-direction:row-reverse;}
 .msg-check{margin-top:.7rem; width:20px; height:20px; accent-color:var(--accent); flex:0 0 auto;}
