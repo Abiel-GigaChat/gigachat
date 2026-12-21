@@ -2332,8 +2332,25 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
   // veía siempre la misma respuesta). Sin bucles: como máximo 2
   // llamadas por regeneración, y el reintento solo se paga cuando
   // la primera ya falló.
+  // PRESUPUESTO DE REGENERACIONES por envío (economía de cupo,
+  // 2026-12-21): cada regeneración reenvía el prompt COMPLETO, así
+  // que un envío con todos los guardianes disparando y reintentando
+  // podía costar hasta 9 llamadas enteras — con historiales largos
+  // eso saturaba los cupos gratuitos y el chat entero dejaba de
+  // responder aunque la cadena estuviera viva (fallo real: el chat
+  // de Elena de 33 mensajes caía mientras un chat nuevo respondía).
+  // Ahora las regeneraciones de TODOS los guardianes comparten un
+  // presupuesto de 4 intentos por envío (reintentos incluidos): el
+  // peor caso baja de 9 a 5 llamadas y lo habitual sigue siendo
+  // 1–2. Al agotarse, regenCallAi devuelve '' y cada guardián cae
+  // en su red ya existente: conservar el intento anterior o podar
+  // de forma determinista — nunca se muestra una respuesta peor
+  // que la que los guardianes ya habían aceptado.
+  let regenBudget = 4;
   const regenCallAi = async (args) => {
     for (let tryN = 0; tryN < 2; tryN++) {
+      if (regenBudget <= 0) return '';
+      regenBudget--;
       try {
         const d = await callAi(args);
         const t = cleanReply(d && d.text, character);
