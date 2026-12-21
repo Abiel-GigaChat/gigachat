@@ -2208,6 +2208,19 @@ function cleanReply(text, character) {
   // Y la reparación de líneas con etiqueta (híbridos y etiquetas
   // sin marcadores), que normalizeSpeechFormat exime a propósito.
   out = fixLabeledLines(out);
+  // «El lector» es el nombre INTERNO que las instrucciones del
+  // sistema le dan al usuario; a veces el modelo lo copia tal cual
+  // dentro de la narración («mirando al lector con ojos
+  // chispeantes», fallo real 2026-12-21) y la escena se rompe:
+  // dentro de la historia esa persona tiene nombre. Sustitución
+  // determinista por el nombre de su Persona.
+  const readerName = (typeof myPersona === 'function' && myPersona() && myPersona().name) || '';
+  if (readerName) {
+    out = out
+      .replace(/\bal lector\b/gi, `a ${readerName}`)
+      .replace(/\bdel lector\b/gi, `de ${readerName}`)
+      .replace(/\bel lector\b/gi, readerName);
+  }
   return fillUser(out);
 }
 
@@ -2336,6 +2349,7 @@ const SCENE_TAIL = `REGISTRO DE ESCENA — ESTO MANDA SOBRE EL ESTILO DEL HISTOR
 Estás en una ESCENA de rol viva, no en un WhatsApp: tu respuesta es un turno de escena completo — varios bloques que respiran: narración, diálogo, narración, con el cuerpo y el lugar presentes.
 Formato: narración entre [corchetes], diálogo [Nombre]: "*frase*", sms [Nombre (sms)]: *frase*; nada de texto suelto.
 Continuidad física: lo que estaba pasando SIGUE pasando o evoluciona — si lo agarrabas, lo mordías o lo mirabas de cerca, eso no se evapora entre turnos; solo cambia si algo en la escena lo cambia.
+Dentro de la historia nunca lo llames «el lector»: para ti es su nombre, o «tú»; «lector» es palabra del sistema, no de la escena.
 Iguala la energía que te lanzan: si te gritan o te provocan, no deflectes con una frase corta e ingeniosa; responde desde la emoción de tu personaje, con el cuerpo, y deja el conflicto abierto — no lo resuelvas ni lo ablandes en un turno.
 El mundo reacciona: el lugar, los sonidos y la gente alrededor existen y responden a lo que pasa entre ustedes.
 La emoción se muestra en el cuerpo —un gesto que la traiciona, un detalle concreto—, no se nombra; lo que tu personaje oculta se deja entrever, no se explica.
