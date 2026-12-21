@@ -2420,11 +2420,16 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       const lu = [...state.messages].reverse().find(m => m.role === 'user');
       sepCtx = separationContext(lu ? lu.content : '', false);
     }
-    // Si ESTE turno es el de la separación (presence: Enviar o
-    // Rehacer del mensaje que separó), la despedida breve sigue
-    // disponible: la persistencia solo aplica a turnos POSTERIORES
-    // (Seguir, rutas) que reutilizan el contexto derivado.
-    if (presence && sepCtx) sepCtx = { ...sepCtx, persistent: false };
+    // La cuota de despedida la decide activeSeparation, NO este
+    // turno: si el episodio empezó en un mensaje anterior (aunque
+    // ESTE mensaje vuelva a casar con detectDeparture —el lector
+    // narra que está AÚN más lejos: pasillo → garaje → calle—),
+    // la despedida ya se gastó y el contexto queda persistente.
+    // Antes, un `presence` cualquiera reiniciaba la cuota y cada
+    // tramo compraba una despedida nueva (fallo real 2026-12-21:
+    // la misma despedida en el rellano, en el garaje y en Seguir).
+    // Solo cuando activeSeparation no encontró episodio (sepCtx
+    // construido del último mensaje) la cuota nace fresca.
     const presenceActive = presence || !!sepCtx;
     // El secundario dirigido solo «espera en el destino» si el
     // lector le habla EN PERSONA allí; si el contacto es por canal
@@ -2609,12 +2614,14 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       const finalKinds = sepCtx ? presenceFailures(text, sepCtx) : [];
       const labelKinds = readerLabelFailures(text);
       const echoKinds = toneGuard ? readerLabelFailures(text, finalUserText) : [];
+      const repeatKinds = selfRepeatFailures(text);
       const needLabel = labelKinds.length > 0 || echoKinds.length > 0;
-      if (finalKinds.length || needLabel) {
+      if (finalKinds.length || needLabel || repeatKinds.length) {
         const failedAttempt = text;
         const partsF = [];
         if (finalKinds.length) partsF.push(presenceCorrectionInstruction(destName, finalKinds));
         if (needLabel) partsF.push(brochureCorrectionInstruction(['vozDelLector'], finalUserText, failedAttempt));
+        if (repeatKinds.length) partsF.push(selfRepeatCorrectionInstruction());
         if (guard) partsF.push(guard.tail || secondaryTurnInstruction(guard.sc));
         const textF = await regenCallAi({
           extraInstruction,
@@ -2625,6 +2632,9 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (textF) text = textF;
         if (sepCtx && presenceFailures(text, sepCtx).length) {
           text = prunePresenceBlocks(text, sepCtx);
+        }
+        if (selfRepeatFailures(text).length) {
+          text = pruneRepeatedLines(text);
         }
       }
     }
@@ -3863,6 +3873,54 @@ function montageFailures(text, refUserText) {
   return MONTAGE_MARKERS.some(re => re.test(f)) ? ['montaje'] : [];
 }
 
+// ---------- Auto-eco: no repetirse a sí mismo ----------
+// El fallo real (2026-12-21, tras la auditoría): dos mensajes
+// seguidos del asistente con la MISMA línea de diálogo casi
+// palabra por palabra («¡Que la carretera te sonría, piloto! Nos
+// vemos el martes.» en el turno del garaje y otra vez en Seguir).
+// Ningún detector comparaba la respuesta contra el mensaje
+// ANTERIOR DEL PROPIO ASISTENTE: el anti-eco solo cubría el eco
+// del lector. Comparación por líneas comparables (sin etiquetas
+// ni corchetes, plegadas), con contención casi exacta.
+function comparableLines(text) {
+  return String(text || '').split(/\n+/).map(raw => {
+    let s = raw.trim();
+    s = s.replace(/^\[[^\]]{1,60}\]:\s*/, '');
+    s = s.replace(/^\[|\]$/g, '');
+    s = s.replace(/["“”*]/g, '').trim();
+    return foldForMatch(s);
+  }).filter(s => s.length >= 18);
+}
+function lineRepeats(line, prevLines) {
+  return prevLines.some(p => p === line
+    || ((p.includes(line) || line.includes(p))
+      && Math.min(p.length, line.length) / Math.max(p.length, line.length) >= 0.75));
+}
+function selfRepeatFailures(text) {
+  const prev = [...(state.messages || [])].reverse().find(m => m.role === 'assistant');
+  if (!prev || !prev.content) return [];
+  const prevLines = comparableLines(prev.content);
+  if (!prevLines.length) return [];
+  return comparableLines(text).some(l => lineRepeats(l, prevLines)) ? ['autoEco'] : [];
+}
+function selfRepeatCorrectionInstruction() {
+  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO: repetiste casi palabra por palabra una línea de tu mensaje anterior. No te repitas a ti mismo: reescribe la respuesta DESDE CERO avanzando la escena —lo que el personaje hace o dice AHORA, distinto de lo que ya dijo— y mantén el formato de etiquetas y la brevedad habituales.`;
+}
+// Poda del auto-eco: retira los bloques cuyas líneas comparables
+// son TODAS repetición del mensaje anterior; si no queda nada,
+// se conserva el texto (nunca un mensaje vacío).
+function pruneRepeatedLines(text) {
+  const prev = [...(state.messages || [])].reverse().find(m => m.role === 'assistant');
+  if (!prev || !prev.content) return text;
+  const prevLines = comparableLines(prev.content);
+  if (!prevLines.length) return text;
+  const kept = String(text || '').split(/\n{2,}/).filter(b => {
+    const lines = comparableLines(b);
+    return !(lines.length && lines.every(l => lineRepeats(l, prevLines)));
+  });
+  return kept.join('\n\n').trim() || text;
+}
+
 // ---------- Guardián teatral: nada de declamar para un público ----------
 // El fallo real (captura de Abimael, chat de Rosa, 52 mensajes): la
 // respuesta ya era estructuralmente sana —Valeria HABLA, en
@@ -4294,12 +4352,29 @@ function activeSeparation() {
   }
   let lastUserIdx = -1;
   for (let i = msgs.length - 1; i >= 0; i--) { if (msgs[i].role === 'user') { lastUserIdx = i; break; } }
-  // Persistente si el mensaje separador no es el último del lector
-  // O si ya hubo una respuesta del asistente a ese mensaje (su
-  // turno ya pasó: un «Seguir historia» posterior no es el turno
-  // de la despedida, es un turno nuevo con la separación vigente).
-  const persistent = sepIdx !== lastUserIdx
-    || msgs.some((m, i) => i > sepIdx && m.role === 'assistant');
+  // INICIO DEL EPISODIO: la separación suele venir en CADENA
+  // (pasillo → garaje → calle → oficina, un mensaje por tramo).
+  // El episodio empieza en el PRIMER mensaje separador desde el
+  // último reencuentro, no en el último: si ya hubo respuesta del
+  // asistente a cualquier tramo, la despedida ya se gastó en ese
+  // tramo y no se renueva en los siguientes.
+  let episodeStart = sepIdx;
+  for (let i = sepIdx - 1; i >= 0; i--) {
+    if (msgs[i].role !== 'user') continue;
+    const c = msgs[i].content;
+    const t = foldForMatch(c);
+    if (REUNION.test(t)) break;
+    if (/\b(estoy|llego|entro|abro|toco)\b[^.!?\n]{0,30}\b(tu|su) (departamento|casa|puerta|depa)\b/.test(t)) break;
+    if (namesMainCharacter(c) && !detectDeparture(c) && !isChannelTurn(c)) break;
+    if (detectDeparture(c)) episodeStart = i;
+  }
+  // Persistente si el episodio no empieza en el último mensaje
+  // del lector O si ya hubo una respuesta del asistente desde que
+  // empezó (su turno ya pasó: un «Seguir historia» posterior no
+  // es el turno de la despedida, es un turno nuevo con la
+  // separación vigente).
+  const persistent = episodeStart !== lastUserIdx
+    || msgs.some((m, i) => i > episodeStart && m.role === 'assistant');
   return separationContext(sepText, persistent);
 }
 
