@@ -53,6 +53,11 @@
 //                        incluye el ID de cuenta:
 //                        https://api.cloudflare.com/client/v4/accounts/<id>/ai/v1
 //   AI_FALLBACK_MODEL    (opcional) por defecto @cf/openai/gpt-oss-120b
+//   AI_LEAD_MODEL        (opcional) modelo de APERTURA de la cadena
+//                        sobre el mismo Cloudflare del respaldo; por
+//                        defecto @cf/meta/llama-3.3-70b-instruct-fp8-fast
+//                        (diálogo natural en español para los primeros
+//                        turnos del día). Valor 'none' = sin apertura.
 //   AI_LINK5_API_KEY / AI_LINK5_BASE_URL / AI_LINK5_MODEL (opcionales)
 //   AI_LINK6_* y AI_LINK7_*  (opcionales) eslabones genéricos extra,
 //                        definidos SOLO por variables: si un N (5, 6 o
@@ -67,6 +72,7 @@ const DEFAULT_MODEL = 'openai/gpt-oss-120b';
 const DEFAULT_MODEL_2 = 'openai/gpt-oss-20b';
 const DEFAULT_MODEL_3 = 'qwen/qwen3.8-27b';
 const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
+const DEFAULT_LEAD_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
 const MAX_HISTORY_MESSAGES = 40; // mensajes de historial que se reenvían tras el sistema
@@ -250,6 +256,28 @@ export default async function handler(req, res) {
       }
     : null;
 
+  // Eslabón de APERTURA (Cloudflare Workers AI, Llama 3.3 70B):
+  // reutiliza el token y la dirección del respaldo — no necesita
+  // variables nuevas — y abre la cadena. Motivo (investigación
+  // 2026-12-21): Llama 3.3 está optimizado para diálogo
+  // multilingüe con español oficial; su ganancia frente a
+  // gpt-oss-120b es naturalidad de conversación, no músculo bruto.
+  // Comparte con el respaldo la misma bolsa gratuita de 10 000
+  // neuronas/día de Cloudflare (~50–110 turnos): cuando se agota,
+  // Cloudflare devuelve error y la cadena avanza a Groq como con
+  // cualquier fallo; si Llama se niega ante una escena adulta, el
+  // detector de negativas desnudas también hace avanzar la cadena.
+  // AI_LEAD_MODEL permite cambiar el modelo de apertura o
+  // apagarlo con el valor 'none', sin tocar el código.
+  const leadModel = process.env.AI_LEAD_MODEL || DEFAULT_LEAD_MODEL;
+  const lead = fallbackKey && fallbackBaseUrl && leadModel && leadModel !== 'none'
+    ? {
+        baseUrl: fallbackBaseUrl,
+        apiKey: fallbackKey,
+        payload: standardPayload(leadModel)
+      }
+    : null;
+
   // Eslabones genéricos extra (AI_LINK5_*, AI_LINK6_*, AI_LINK7_*):
   // un proveedor nuevo se suma solo con variables de entorno, sin
   // tocar el código. Cada N necesita clave, dirección y modelo; si
@@ -268,9 +296,11 @@ export default async function handler(req, res) {
     }
   }
 
-  // La cadena, en orden: modelos de Groq → respaldo (Cloudflare) →
-  // eslabones genéricos definidos por variables.
+  // La cadena, en orden: apertura (Cloudflare Llama 3.3) →
+  // modelos de Groq → respaldo (Cloudflare gpt-oss) → eslabones
+  // genéricos definidos por variables.
   const chain = [
+    ...(lead ? [lead] : []),
     ...groqLinks,
     ...(fallback ? [fallback] : []),
     ...genericLinks
