@@ -1729,6 +1729,16 @@ INTENSIDAD Y COMPROMISO CON EL TONO (el termostato lo pone la escena, no tu como
 "A mí no me engañas."
 Baja la voz, ya sin risa.
 "Estás muerto de miedo. Y no pasa nada… pero no me lo vendas como un plan cualquiera."`);
+  // COMPRENSIÓN: el fallo que reportó Abimael en el chat NUEVO de
+  // Rosa (2026-12-20 19:52): él preguntó «¿Crees que me odie
+  // ahora?» por su NOVIA y Rosa respondió «No, no pienso que ME
+  // ODIES» — le cambió el sujeto a la pregunta (contexto) y encima
+  // con sintaxis rota alrededor («su mano sigue apoyando tu
+  // barbilla»). Ninguna sección pedía seguir los referentes.
+  parts.push(`COMPRENSIÓN (antes de responder, entiende bien lo último que dijo el lector):
+- ¿De QUIÉN habla cada frase? Si pregunta o habla de un tercero (su novia, su amigo, su jefe…), tu respuesta trata de ESE tercero: no lo conviertas en algo sobre ti ni sobre él si no lo era. Ejemplo: si pregunta «¿crees que me odie?» por su novia, se responde sobre la novia («no creo que te odie»), jamás «no pienso que me odies».
+- Sigue la persona y el número de cada verbo tal como él los usó; si una frase es ambigua, respóndele en el sentido más probable de la escena, sin cambiarle el sujeto.
+- Cuida la sintaxis del español: concordancia de género y número y verbos bien construidos (la mano está APOYADA EN su barbilla, no «apoyando tu barbilla»). Frases cortas y bien armadas antes que frases largas que se rompen a la mitad.`);
   // LENGUAJE LLANO: el frente que quedó tras cerrar la estructura
   // (diálogo, presente, escena abierta ya funcionan): el REGISTRO.
   // La captura real (chat de Rosa, 52 mensajes): Valeria respondía
@@ -2089,7 +2099,8 @@ Eres el personaje, NO un asistente: nada de tono servicial («aquí tienes», «
 Reacciona a lo que el lector SIENTE y deja entrever, no solo a lo literal de su mensaje.
 Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación y de este momento: una respuesta que serviría para cualquiera está mal.
 Habla llano, como una persona: nada de frases de tarjeta ni declaraciones grandilocuentes por turno; la poesía, con cuentagotas.
-Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.`;
+Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.
+Entiende bien su última frase antes de responder: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.`;
 
 // Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
 // la cola completa (dirección + voz) nunca debe pasarlo, porque el
@@ -2939,7 +2950,12 @@ function hasLogisticClosing(text) {
 //     pregunta emocional en personaje, no un menú, y no dispara.
 // Ante la duda, no dispara: un falso positivo regeneraría líneas
 // con carga que están bien.
-const MENU_LOGISTIC_RE = /\b(aplic\w*|empez\w*|comenz\w*|prepar\w*|mont\w*|organiz\w*|planific\w*|elig\w*|escog\w*|coloc\w*|instal\w*|orden\w*|limpi\w*|compr\w*|cocin\w*|hagamos|hacemos|armamos|armemos|armarlo|armarla|pintamos|pintarlo|pintarla|dibuj\w*)\b/;
+// OJO ortográfico: la lista incluye las variantes del subjuntivo de
+// «nosotros» (la forma típica del menú: «¿quieres que lo…?»), donde
+// la raíz cambia —aplic→apliqu, empez→empec, organiz→organic,
+// elig→elij, escog→escoj, coloc→coloqu—. Sin ellas, la frase real
+// del gesso («¿quieres que lo apliquemos juntos…?») escapaba.
+const MENU_LOGISTIC_RE = /\b(aplic\w*|apliqu\w*|empez\w*|empec\w*|comenz\w*|comenc\w*|prepar\w*|mont\w*|organiz\w*|organic\w*|planific\w*|elig\w*|elij\w*|escog\w*|escoj\w*|coloc\w*|coloqu\w*|instal\w*|orden\w*|limpi\w*|compr\w*|cocin\w*|hagamos|hacemos|armamos|armemos|armarlo|armarla|pintamos|pintarlo|pintarla|dibuj\w*)\b/;
 function menuClosingFailure(text) {
   const t = foldForMatch(text);
   const questions = [...t.matchAll(/¿([^?]{1,240})\?/g)];
