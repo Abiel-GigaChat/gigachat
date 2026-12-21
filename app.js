@@ -1660,6 +1660,7 @@ function buildSystemPrompt(extraInstruction) {
 - LONGITUD VIVA (sin tamaño fijo): la respuesta dura lo que dure la reacción y el momento. Muchas respuestas son UNA línea o unas pocas frases —así habla la gente—; otras se extienden si la escena es intensa o el lector se explayó. Lo prohibido es el párrafo de manual: siempre el mismo tamaño, todo completo y bien ordenadito; eso suena a máquina. Ante la duda, más corto y más vivo que largo y redondo.
 - No repitas el saludo ni el mensaje anterior.
 - La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.
+- NUNCA escribas una línea con la etiqueta del lector ([Su nombre]: ni [Su nombre (sms)]:): sus palabras las escribe ÉL. No las repitas dentro de tu respuesta, no las continúes y no hables por él: si él acaba de escribir su sms, tu respuesta sigue con los personajes de la historia, no con un eco de su línea.
 - INSTRUCCIONES FUERA DE ROL (OOC): a veces el lector te da una orden fuera de la historia, enmarcada en el historial como "(Instrucción fuera de rol del usuario: ...)". Es una DIRECCIÓN sobre cómo contar la historia, NO parte de la escena: obedécela desde esa respuesta en adelante, sin narrarla, sin tratarla como algo que pasó en el mundo de la historia y sin que ningún personaje la oiga o reaccione a ella. Si te pide que no digas los diálogos ni las acciones de su personaje, no lo hagas: concéntrate en el personaje principal, los secundarios y el entorno, y deja que el lector escriba lo suyo. No hace falta que confirmes la orden: aplícala y sigue la historia (una confirmación brevísima solo si es imprescindible aclarar algo).`);
   parts.push(`COMPORTAMIENTO HUMANO (tan obligatorio como las reglas de narración: interpreta a una PERSONA, no a un asistente):
 - Nada de listas, encabezados ni estructuras de manual dentro de la historia: hablas como una persona, no como un documento.
@@ -2400,6 +2401,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       const toneRefText = guard ? guard.userText : toneUserText;
       const toneFailures = [...brochureFailures(text, toneUserText),
         ...dialogueFailures(text, toneRefText, { addressed: !!guard || continuation })];
+      toneFailures.push(...readerLabelFailures(text));
       if (continuation) toneFailures.push(...montageFailures(text, toneRefText));
       if (toneFailures.length) {
         const failedAttempt = text;
@@ -3356,6 +3358,7 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   if (failures.includes('teatral')) errs.push('sonó TEATRAL: apilaste metáforas y símiles elevados (varias imágenes líricas en una sola respuesta) y cerraste con una declaración de tarjeta («no importa… mientras sea contigo… siempre…»): nadie habla así con una persona, eso es declamar para un público; bájalo a tierra —habla llano, frases concretas y cotidianas, UNA sola imagen como mucho en toda la respuesta, y cierra con algo simple y de quien habla, no con una promesa grandilocuente');
   if (failures.includes('sinDialogo')) errs.push('tu intento NARRA a quien responde pero no dice ni una palabra: ni una sola línea suya entre comillas en toda la respuesta; se le describe desde fuera (sonríe, se inclina, sirve, levanta…) en vez de oírsele hablar, y la escena queda muda');
   if (failures.includes('montaje')) errs.push('convertiste la continuación en un MONTAJE DE EPÍLOGO: resumiste toda la escena (o lo que quedaba de ella) en un balance lírico y la cerraste como un recuerdo («un instante que guardarán en el alma»), con quien responde de utilería, sin decir ni una palabra en el momento: eso no continúa la historia, la entierra y deja al lector sin escena');
+  if (failures.includes('vozDelLector')) errs.push('escribiste una línea con la etiqueta del LECTOR (su nombre entre corchetes, como diálogo suyo o como su sms): sus palabras las escribe ÉL, jamás aparecen dentro de tu respuesta — ni repetidas, ni continuadas, ni «confirmadas»—; tu respuesta es de los personajes de la historia reaccionando a lo que él hizo, no un eco de su línea');
   const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
   const header = soloSinDialogo
     ? 'CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR NARRA AL PERSONAJE SIN DEJARLO HABLAR Y QUEDA DESCARTADO.'
@@ -3519,6 +3522,29 @@ function dialogueFailures(text, userText, { addressed = false } = {}) {
 //     PRESENTE y sin cerrar la escena no es montaje (la juzgará
 //     sinDialogo si es muda, como manda el criterio de Seguir).
 // Sobre texto plegado (minúsculas, sin acentos).
+// ---------- La voz del lector no se escribe ----------
+// El fallo que trajo Abimael el 2026-12-20 con el formato de
+// etiquetas ya en vivo: él escribió su propio sms con su etiqueta
+// —«[Abiel (sms)]: *Entendido…*»— y la respuesta de la IA lo
+// REPITIÓ entero, con su etiqueta, como si fuera un evento nuevo,
+// en vez de seguir la escena. El modelo imita el guion y «continúa»
+// reemitiendo la línea del lector. Mecánicamente cazable: una línea
+// de la respuesta cuya etiqueta es el nombre de la Persona del
+// lector (con o sin el sufijo «(sms)») es siempre un robo de su
+// voz. Sin Persona con nombre, no se juzga.
+function readerLabelFailures(text) {
+  const persona = (typeof myPersona === 'function') ? myPersona() : null;
+  const readerName = foldForMatch(persona?.name || '').trim();
+  if (!readerName || !text) return [];
+  for (const line of String(text).split('\n')) {
+    const m = line.match(/^\s*\[([^\]]{1,60})\]:/);
+    if (!m) continue;
+    const label = foldForMatch(m[1]).replace(/\s*\([^)]*\)\s*$/, '').trim();
+    if (label && label === readerName) return ['vozDelLector'];
+  }
+  return [];
+}
+
 const MONTAGE_MARKERS = [
   // La escena convertida en recuerdo: «la tarde se vuelve un
   // recuerdo brillante», «quedó como un instante…».
