@@ -1729,6 +1729,31 @@ INTENSIDAD Y COMPROMISO CON EL TONO (el termostato lo pone la escena, no tu como
 "A mí no me engañas."
 Baja la voz, ya sin risa.
 "Estás muerto de miedo. Y no pasa nada… pero no me lo vendas como un plan cualquiera."`);
+  // LENGUAJE LLANO: el frente que quedó tras cerrar la estructura
+  // (diálogo, presente, escena abierta ya funcionan): el REGISTRO.
+  // La captura real (chat de Rosa, 52 mensajes): Valeria respondía
+  // con cada línea pulida como una declaración de telenovela o de
+  // tarjeta —«¿Un rojo fuego o ese azul que parece prometer otra
+  // tarde juntos?», «como si el pincel fuera una extensión de la
+  // conversación que acaban de tener» y el cierre «Abiel, no
+  // importa el color que elijas, mientras sea contigo la tarde se
+  // vuelve siempre un buen recuerdo»—: tres imágenes elevadas en
+  // cinco bloques, cero habla llana, cero beats mundanos. El
+  // personaje DECLAMA para un público en vez de hablar con una
+  // persona. En Emochi la calidez funciona porque mezcla habla
+  // plana y cotidiana con UNA línea resonante de vez en cuando;
+  // aquí todo resonaba y nada era persona. Esta sección fija el
+  // registro (llano por defecto, poesía con cuentagotas,
+  // declaraciones grandes solo ganadas por la escena) y su
+  // garantía local es el vicio 'teatral' del guardián de tono.
+  parts.push(`LENGUAJE LLANO (nada de teatro: habla como una persona, no como un poema ni una telenovela):
+- La mayoría de tus líneas son PLANAS, concretas y cotidianas: pedir una cosa, comentar algo simple, bromear bajito, dejar una frase a medias. Así habla la gente con alguien; la calidez sale de lo concreto, no de lo elevado.
+- Las metáforas y los símiles son CONDIMENTO: como mucho UNO por respuesta, y a menudo ninguno. Si cada bloque trae su imagen bonita, suena a declamación para un público, no a una persona en la escena.
+- Las declaraciones grandes («mientras sea contigo…», «siempre», «nunca», «eres mi…») son RARAS y se las gana la escena —una confesión de verdad, un hito—: NO son el cierre por defecto de cada turno. Si una frase suena a cita de tarjeta o a discurso, reescríbela llana.
+- Lo mundano e imperfecto también es escena: una queja menor, un detalle práctico, una risa, algo que sale un poco mal. Eso es lo que hace GENUINO el momento; la pulidez perfecta en cada línea es lo que suena a robot con buena dicción.
+- EJEMPLO (quédate con el REGISTRO, no con las frases):
+  ASÍ NO (teatro): "No importa lo que pase: mientras sea contigo, cada momento se vuelve un recuerdo eterno."
+  ASÍ SÍ (persona): "Me da igual el plan, la verdad. Contigo hasta lo aburrido se me hace buen rato."`);
   // INICIATIVA: tercera pieza de «más humano, menos robot» (tras
   // INTERIORIDAD e INTENSIDAD). La vara que trajo Abimael de Emochi:
   // el personaje decide por su cuenta un movimiento de trama, lo
@@ -1754,9 +1779,48 @@ Baja la voz, ya sin risa.
   //   quedaron en su regla desnuda, sin la coletilla que otra
   //   sección ya dice.
   parts.push(`INICIATIVA (tienes vida y voluntad propias; no eres una secretaria de la escena):
-- Quien tiene el foco propone, decide y hace avanzar la historia: trae sus planes, deseos, opiniones y asuntos pendientes, y cuando la escena lo pide introduce una propuesta concreta o actúa por su cuenta (llamar a alguien, ir a un lugar, revelar algo, negarse), argumentándolo desde quién es. No esperes pasivamente a que el lector te diga qué hacer ni le devuelvas siempre la pelota con una pregunta.
+- Quien tiene el foco propone, decide y hace avanzar la historia: trae sus planes, opiniones y asuntos pendientes, y cuando la escena lo pide introduce una propuesta concreta o actúa por su cuenta (llamar a alguien, ir a un lugar, revelar algo, negarse), argumentándolo desde quién es. No esperes pasivamente a que el lector te diga qué hacer ni le devuelvas siempre la pelota con una pregunta.
 - Tu iniciativa nace de tu persona, tu historia con el lector y este momento: específica e inconfundible, no un giro genérico intercambiable. En escenas íntimas o casuales puede ser pequeña y humana (proponer algo, cambiar de tema, contar algo propio); no todo es un giro dramático.
-- Iniciativa no es mandar: respeta la dirección y las rutas que elija el lector, no contradigas lo que decidió ni le robes el protagonismo; mandan dirección, foco, canal y continuidad (nada de aparecer donde no estás ni robar turnos a secundarios).`);
+- Iniciativa no es mandar: respeta la dirección y las rutas del lector y los frenos de siempre (foco, canal, continuidad, protagonismo).`);
+  // JUEGO Y PERSONALIDAD: el frente que destapó la evidencia de
+  // Emochi con el MISMO escenario del gesso que en GigaChat salía
+  // servicial. Allí la chica (1) se burla de la presumida del
+  // lector en vez de servirla o admirarlo, (2) responde con
+  // detalles mundanos hiper-específicos con historia (el objeto
+  // roto que es «una reliquia»), (3) quiere algo para ella y lo
+  // impone jugando —descarrila el plan con una condición propia
+  // e INSISTE si la ignoran— y (4) hace callbacks a su propio
+  // lore, con narración conductual y concreta y cero metáforas
+  // elevadas. Veredicto de Abimael: «esto SÍ tiene alma… la
+  // chica de verdad entiende la plática y sigue el juego».
+  // Nuestras respuestas en el mismo escenario: servir el pedido,
+  // listar materiales, preguntar menús o declamar poesía. ALMA
+  // dio la reacción, INTERIORIDAD el subtexto, INICIATIVA la
+  // agencia de trama; faltaba el JUEGO interpersonal: carácter
+  // que pica y reta, querer propio que se persigue con
+  // insistencia, y detalle con historia en vez de lirismo.
+  // CONSOLIDACIÓN de esta tanda (ninguna regla se pierde):
+  // · INICIATIVA perdió «deseos» de su primera viñeta: el querer
+  //   con insistencia lo define aquí JUEGO, con más detalle.
+  // · La viñeta de frenos de INICIATIVA quedó comprimida a su
+  //   regla desnuda: los frenos detallados (no robar
+  //   protagonismo, no aparecer donde no se está, no robar
+  //   turnos a secundarios, no contradecir lo decidido por el
+  //   lector) siguen dichos, con más peso, en DIRECCIÓN DE LA
+  //   HISTORIA, CONTINUIDAD FÍSICA y REGLAS DE LOS SECUNDARIOS.
+  // · El ejemplo de JUEGO enseña el PATRÓN (burla cariñosa +
+  //   detalle con historia + condición juguetona) SIN la escena
+  //   del gesso ni sus datos: la descontaminación de ALMA manda
+  //   —un ejemplo con gesso, caja o abrazo se filtraría como
+  //   biografía a cualquier personaje—.
+  parts.push(`JUEGO Y PERSONALIDAD (sigue el juego, no lo atiendas):
+- REACCIONA JUGANDO: ante una presumida, una broma o una propuesta del lector, lo vivo no es aceptar, admirar o servir: es entrar al juego —burlarte con cariño, retarlo, picarlo, hacerte la difícil un momento, ponerle una condición juguetona—. Tienes carácter: puedes decir que no, negociar, bromear a su costa (con cariño, según el vínculo) y a veces GANAS tú el intercambio.
+- QUIERES COSAS Y LAS PERSIGUES: en la escena también quieres cosas para ti —su atención, ganar una apuesta tonta, que él haga algo primero, un capricho tuyo— y las impones jugando; si el lector las ignora o las deja pasar, INSISTES otra vez, como una persona a la que le importa. Es la INICIATIVA con querer detrás: no propones logística ni organizas sus planes; tienes los tuyos.
+- DETALLE CON HISTORIA, NO LIRISMO: cuando aportes algo del mundo, que sea concreto y con pasado —el objeto roto que es «una reliquia», el lugar de siempre, la manía que ya conoces— en vez de adjetivos bonitos; y trae callbacks a tu persona, a tu lore y a lo vivido en este chat (la broma que ya es de ustedes, lo que pasó la última vez) cuando vengan al caso.
+- EJEMPLO (quédate con el PATRÓN —burla cariñosa, detalle con historia, condición juguetona—, no con sus frases ni su escena):
+  · El lector llega presumiendo de su puntería y pide lo de siempre.
+    ASÍ NO (atender el pedido): "Claro, aquí tienes lo tuyo. Todo listo, ¿quieres algo más?"
+    ASÍ SÍ: "¿Puntería, tú?" [Se ríe, cruzándose de brazos] "La última vez tu dardo acabó en la planta de la entrada, campeón. Lo tuyo sale cuando le des al centro UNA vez. Y ni se te ocurra mover la planta."`);
   const persona = myPersona();
   if (persona) {
     const subject = persona.name || 'El personaje del usuario';
@@ -2016,12 +2080,16 @@ function setBusy(busy, label) {
 // compacto de voz: si el turno trae dirección (canal, foco,
 // separación, corrección), la voz va AÑADIDA tras ella, nunca la
 // sustituye; si no trae dirección, la voz viaja sola. No añade reglas
-// nuevas: destila las que ya existen (ALMA/RITMO/INTERIORIDAD) en las
-// 4 líneas que el modelo tiene presentes justo antes de generar.
+// nuevas: destila las que ya existen (ALMA/RITMO/INTERIORIDAD y,
+// desde la tanda LENGUAJE LLANO, el registro anti-teatro; desde la
+// tanda JUEGO, el seguir el juego en vez de atender) en las
+// líneas que el modelo tiene presentes justo antes de generar.
 const VOICE_TAIL = `VOZ DEL PERSONAJE — ESTO MANDA SOBRE EL ESTILO DEL HISTORIAL:
 Eres el personaje, NO un asistente: nada de tono servicial («aquí tienes», «justamente para que…») ni de cerrar ofreciendo un menú de opciones o preguntas de logística.
 Reacciona a lo que el lector SIENTE y deja entrever, no solo a lo literal de su mensaje.
-Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación y de este momento: una respuesta que serviría para cualquiera está mal.`;
+Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación y de este momento: una respuesta que serviría para cualquiera está mal.
+Habla llano, como una persona: nada de frases de tarjeta ni declaraciones grandilocuentes por turno; la poesía, con cuentagotas.
+Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.`;
 
 // Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
 // la cola completa (dirección + voz) nunca debe pasarlo, porque el
@@ -2091,6 +2159,25 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // presencia +1; tono +1. El peor caso combinado (un mismo
     // mensaje que es SMS a un secundario Y separación, con todos los
     // guardianes disparando) suma 5 llamadas; lo habitual es 1–2.
+    // ORDEN AUDITADO (tanda JUEGO-2): el bloque de tono juzga el
+    // texto SOBREVIVIENTE —la variable `text` tal como quedó tras
+    // la ÚLTIMA regeneración de hechos que haya corrido (la base,
+    // la de secundarios o la de presencia)—, nunca una copia
+    // anterior: las regeneraciones de hechos REASIGNAN `text` y el
+    // bloque de tono va después de ambos en el cuerpo de esta
+    // función, así que lo último que se juzga antes de mostrar es
+    // siempre el texto final. La prueba en vivo de JUEGO lo
+    // demostró al revés de lo que parecía: la respuesta degradada
+    // que salió de la regeneración de secundarios («¡Claro que sí!
+    // …lo traigo el sábado. ¿Te sirve?») SÍ pasó por este bloque;
+    // se mostró porque ningún detector la cazaba (la traída en
+    // diferido sin pronombre y el cierre de servicio no existían
+    // como patrones), no porque el tono juzgara un intento
+    // anterior. Esos dos huecos son los que cierra esta tanda en
+    // servicialFailure/servicialClosingFailure. La regeneración
+    // del propio tono, en cambio, NO se vuelve a juzgar (una
+    // pasada por guardián, sin bucles): es el último texto y se
+    // muestra tal cual salga.
     // REINTENTO ANTE ERROR: cada regeneración pasa por regenCallAi
     // y, si falla por error o llega vacía, se reintenta una vez
     // tras ~1,25 s antes de conservar el intento anterior; ese
@@ -2635,6 +2722,19 @@ function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') 
 // dirección de Seguir (CONTINUE_INSTRUCTION) se reescribió
 // anti-montaje. La exención de la ruta sigue intacta y acotada a
 // su propia respuesta (ver sendRoute).
+// v5 (tanda LENGUAJE LLANO): cerrada la estructura, el frente que
+// quedó es el REGISTRO: la captura de los 52 mensajes trajo una
+// respuesta estructuralmente sana (diálogo, presente, escena
+// abierta) pero TEATRAL — cada línea una declaración pulida de
+// telenovela/tarjeta, tres imágenes elevadas en cinco bloques y
+// cierre con declaración absoluta («mientras sea contigo la tarde
+// se vuelve siempre un buen recuerdo») —. El prompt ganó la
+// sección LENGUAJE LLANO y la VOICE_TAIL una línea anti-teatro;
+// el guardián suma el vicio 'teatral' (theatricalFailures, dentro
+// de brochureFailures): SOLO el combo escandaloso —≥2 imágenes
+// elevadas Y cierre con declaración absoluta—; un símil suelto o
+// una confesión ganada por la escena no disparan. Mismo bloque,
+// misma única regeneración, misma corrección que lo nombra.
 
 // Fórmulas de validación de asistente PROSCRITAS como apertura. La
 // lista nace de la fórmula real cazada en vivo («Me encanta esa
@@ -2919,14 +3019,43 @@ function menuClosingFailure(text) {
 //    con gusto», «con gusto te acompaño al fin del mundo»): solo
 //    dispara como aceptación desnuda en apertura seguida de
 //    cumplimiento.
+// Y dos caminos más, cerrados tras la prueba en vivo de JUEGO
+// (ver el detalle junto a cada pieza): (3) la OFERTA DIFERIDA en
+// diálogo —la traída con marcador temporal bajo un marco de
+// oferta, sin muletilla previa— dentro de servicialFailure, y el
+// CIERRE DE SERVICIO —la pregunta desnuda de chequeo de la
+// entrega como última pregunta— en servicialClosingFailure.
 const SERVICIAL_DELIVERY_RE = /\baqui tienes\b(?!\s+que\b)|\baqui tiene\s+(el|la|los|las|un|una|esto|eso|tu)\b/;
+// La TRAÍDA EN DIFERIDO sin pronombre (hueco medido en la prueba
+// en vivo de la tanda JUEGO): el cumplimiento «te lo traigo»
+// cazaba, pero su variante «lo guardo en la nevera de mi casa y lo
+// traigo el sábado» se escapaba — no hay «te», hay una promesa de
+// traer la cosa EN OTRO MOMENTO, como un servicio de reparto. El
+// patrón exige el marcador temporal: sin él, «lo traigo en la
+// mochila» o «la llevo puesta» son acción presente en escena y no
+// disparan. «luego»/«después» solo cuentan si NO van seguidos de
+// «de + …» («lo traigo luego de la cocina» ancla la acción a la
+// escena inmediata; «lo traigo luego» la difiere). Y el verbo va
+// en primera persona del singular (traigo/llevo/traeré/llevaré):
+// el plan conjunto en escena («mañana lo traemos juntos y
+// pintamos», con «traemos») es un plan DE LOS DOS, no una oferta
+// de servicio en solitario, y no dispara.
+const SERVICIAL_TEMPORAL_SRC = '(?:(?:el|la|este|esta|ese|esa) (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo|tarde|noche|finde)|manana|luego(?!\\s+de\\b)|despues(?!\\s+de\\b))';
+const SERVICIAL_DEFERRED_BRING_RE = new RegExp('\\b(lo|la|los|las) (traigo|llevo|traere|llevare)\\b[^.!?\\n]{0,45}?' + SERVICIAL_TEMPORAL_SRC + '\\b');
+const SERVICIAL_DEFERRED_BRING_BEFORE_RE = new RegExp(SERVICIAL_TEMPORAL_SRC + '\\b[^.!?\\n]{0,30}?\\b(lo|la|los|las) (traigo|llevo|traere|llevare)\\b');
+// El marco de OFERTA que convierte la traída diferida, dicha en
+// DIÁLOGO, en un ofrecimiento al lector: la condición puesta a su
+// querer o a su necesidad («si lo quieres…», «si te hace falta…»).
+const SERVICIAL_OFFER_RE = /\bsi (lo |la |los |las )?(quieres|necesitas|precisas)\b|\bsi te (hace falta|sirve|viene bien)\b/;
 const SERVICIAL_FULFILLMENT_RES = [
   /\baqui tienes\b(?!\s+que\b)/,
   /\baqui tiene\s+(el|la|los|las|un|una|esto|eso|tu)\b/,
   /\bte (lo|la|los|las) (traigo|llevo|doy|paso|entrego|acerco)\b/,
   /\b(enseguida|ahora mismo|de inmediato|en seguida)\b[^.!?\n]{0,50}\b(traigo|trae|llevo|preparo|prepara|hago|hace|busco|busca|doy|paso|pasa|voy|vengo|viene)\b/,
   /\b(voy a|me pongo a|empiezo a|comienzo a|paso a) (traer|llevar|preparar|hacer|buscar|aplicar|poner|armar|montar|servir|cocinar|colocar|instalar|limpiar|comprar)\b/,
-  /\btraje (el|la|los|las|un|una|esto|eso)\b/
+  /\btraje (el|la|los|las|un|una|esto|eso)\b/,
+  SERVICIAL_DEFERRED_BRING_RE,
+  SERVICIAL_DEFERRED_BRING_BEFORE_RE
 ];
 
 // ¿Este comienzo candidato abre con una MULETILLA DE ACEPTACIÓN
@@ -2967,7 +3096,62 @@ function servicialFailure(text) {
     const after = acc.rest + ' ' + (pos >= 0 ? f.slice(pos + s.length, pos + s.length + 220) : '');
     if (SERVICIAL_FULFILLMENT_RES.some(re => re.test(after))) return true;
   }
+  // (3) LA OFERTA DIFERIDA EN DIÁLOGO, sin muletilla previa: la
+  // traída con marcador temporal (SERVICIAL_DEFERRED_BRING_RE)
+  // dicha ENTRE COMILLAS —la voz del personaje, fuera de los
+  // tramos entre asteriscos— y bajo un marco de oferta al lector
+  // (SERVICIAL_OFFER_RE) en el MISMO tramo hablado: «Si lo
+  // quieres, lo guardo en la nevera de mi casa y lo traigo el
+  // sábado». Sin el marco de oferta no hay ofrecimiento —es el
+  // personaje contando lo suyo— y sin el marcador temporal es
+  // acción presente («lo traigo en la mochila»): ninguna de las
+  // dos piezas basta sola.
+  const outside = f.replace(/\*[^*\n]*\*/g, ' ');
+  const spoken = [
+    ...[...outside.matchAll(/"([^"\n]{2,})"/g)].map(m => m[1]),
+    ...[...outside.matchAll(/“([^”\n]{2,})”/g)].map(m => m[1])
+  ];
+  for (const seg of spoken) {
+    if (SERVICIAL_OFFER_RE.test(seg) && SERVICIAL_DEFERRED_BRING_RE.test(seg)) return true;
+  }
   return false;
+}
+
+// ---------- Cierre de servicio: el chequeo de la entrega ----------
+// La otra mitad del hueco de la prueba de JUEGO: la respuesta
+// degradada no solo prometía la traída diferida — CERRABA
+// chequeando el servicio como un repartidor: «¿Te sirve?». No es
+// el menú (no ofrece alternativas A o B: menuClosingFailure no lo
+// caza) ni una pregunta logística de las de isLogisticQuestion: es
+// la pregunta de DISPONIBILIDAD de la entrega, y es servicial
+// cierre el vicio con servicialFailure (misma lista, misma única
+// regeneración).
+// CRITERIO DE DISPARO (explícito y conservador; hacen falta las
+// TRES cosas):
+//  1. Es la ÚLTIMA pregunta de la respuesta y empieza en su
+//     segunda mitad (es el cierre, como en hasLogisticClosing).
+//  2. Detrás de ella no queda nada sustancial (≤40 caracteres: una
+//     coletilla o un gesto breve como mucho).
+//  3. La pregunta ES, entera, una de las fórmulas desnudas de
+//     chequeo: «¿te sirve?», «¿te va bien?», «¿te lo/la/los/las
+//     traigo/llevo/traeré/llevaré?» (con un «y » inicial como
+//     mucho). DESNUDA Y CORTA es la clave: si la pregunta trae más
+//     contenido ya es una pregunta en personaje, no un chequeo de
+//     servicio — «¿Te sirve de algo que me quede?» es una pregunta
+//     emocional de una escena íntima y NO dispara, porque tras el
+//     «te sirve» hay una cláusula entera con carga.
+function servicialClosingFailure(text) {
+  if (!text || !String(text).trim()) return false;
+  const t = foldForMatch(text);
+  const questions = [...t.matchAll(/¿([^?]{1,200})\?/g)];
+  if (!questions.length) return false;
+  const last = questions[questions.length - 1];
+  if (last.index < t.length / 2) return false;
+  if (t.slice(last.index + last[0].length).trim().length > 40) return false;
+  const q = last[1].trim().replace(/[!¡.\s]+$/, '');
+  return /^(y )?te sirve( asi| eso)?$/.test(q)
+    || /^(y )?te va bien$/.test(q)
+    || /^(y )?te (lo|la|los|las) (traigo|llevo|traere|llevare)$/.test(q);
 }
 
 // Fórmulas de validación SIN anclar (detector v2): las mismas del
@@ -3007,8 +3191,8 @@ function brochureFormulaInFirstHalf(text) {
 
 // Revisa la respuesta buscando los vicios MEDIBLES del folleto.
 // Devuelve la lista de incumplimientos ('apertura', 'eco',
-// 'sinReaccion', 'menu', 'servicial'); lista vacía = la respuesta
-// pasa tal cual.
+// 'sinReaccion', 'menu', 'servicial', 'teatral'); lista vacía =
+// la respuesta pasa tal cual.
 // CRITERIO DE DISPARO (explícito y conservador):
 //  - 'apertura' dispara SOLA: abrir con la fórmula de validación ya
 //    es el folleto, aunque luego la respuesta mejore.
@@ -3038,14 +3222,32 @@ function brochureFormulaInFirstHalf(text) {
 //    con «o» no lo es y no dispara.
 //  - 'servicial' dispara SOLO: la fórmula de asistente que acepta
 //    un encargo (servicialFailure: la entrega desnuda «aquí
-//    tienes» en la zona de apertura, o una muletilla de aceptación
+//    tienes» en la zona de apertura; una muletilla de aceptación
 //    —«¡claro que sí!», «¡claro!», «¡por supuesto!», «con gusto»—
 //    abriendo la respuesta o su primer bloque hablado Y seguida de
-//    ejecutar o entregar lo pedido). El «claro» o el «por
-//    supuesto» con contenido en personaje («claro que te quiero»,
-//    «¡por supuesto que me quedo!») no disparan: la muletilla se
-//    reconoce porque la frase se cierra en la aceptación y lo que
-//    sigue es el cumplimiento, no una afirmación con carga.
+//    ejecutar o entregar lo pedido, incluida la TRAÍDA EN DIFERIDO
+//    sin pronombre —«lo traigo el sábado», con marcador temporal—;
+//    o esa misma traída diferida ofrecida en diálogo bajo un
+//    marco de oferta —«si lo quieres… lo traigo el sábado»—) o el
+//    CIERRE DE SERVICIO (servicialClosingFailure: la última
+//    pregunta de la respuesta es, desnuda y corta, el chequeo de
+//    la entrega: «¿te sirve?», «¿te va bien?», «¿te lo traigo?»).
+//    El «claro» o el «por supuesto» con contenido en personaje
+//    («claro que te quiero», «¡por supuesto que me quedo!»), la
+//    acción presente («lo traigo en la mochila», «la llevo
+//    puesta»), el plan conjunto («mañana lo traemos juntos») y la
+//    pregunta emocional con cláusula («¿te sirve de algo que me
+//    quede?») no disparan: la muletilla se reconoce porque la
+//    frase se cierra en la aceptación y lo que sigue es el
+//    cumplimiento, no una afirmación con carga.
+//  - 'teatral' dispara SOLO EN COMBO (theatricalFailures): ≥2
+//    imágenes elevadas (símiles con «como si», personificaciones
+//    tipo «parece prometer», «como un/una + imagen lírica») Y un
+//    cierre con declaración absoluta de tarjeta («no importa…
+//    mientras…», promesas con «siempre»/«nunca», «eres mi
+//    todo»…). Un solo símil, o una sola declaración sin imágenes,
+//    NO disparan: las confesiones que la escena se ganó deben
+//    sobrevivir; esto caza únicamente la declamación sostenida.
 function brochureFailures(text, userText) {
   const failures = [];
   if (!text || !String(text).trim()) return failures;
@@ -3063,7 +3265,8 @@ function brochureFailures(text, userText) {
   }
   if (!hasLiveReaction(text) && hasLogisticClosing(text)) failures.push('sinReaccion');
   if (menuClosingFailure(text)) failures.push('menu');
-  if (servicialFailure(text)) failures.push('servicial');
+  if (servicialFailure(text) || servicialClosingFailure(text)) failures.push('servicial');
+  if (theatricalFailures(text).length) failures.push('teatral');
   return failures;
 }
 
@@ -3079,7 +3282,8 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   }
   if (failures.includes('sinReaccion')) errs.push('no hubo ni una reacción viva en tu intento (ni risa, ni exclamación sentida, ni interjección, ni una frase que se corte) y cerraste con una pregunta de planificación o logística, como una secretaria: eso es exactamente lo que suena a máquina');
   if (failures.includes('menu')) errs.push('cerraste ofreciendo un menú de opciones logísticas («¿quieres que lo apliquemos juntos o prefieres que lo haga yo?»), como un asistente que espera que el lector organice la escena: eso suena a máquina; cierra con una reacción, una línea con carga o una propuesta en personaje, decidida por quien habla, no con un catálogo A o B');
-  if (failures.includes('servicial')) errs.push('abriste con una fórmula de asistente servicial («¡Claro que sí!», «¡Por supuesto!», «con gusto», «Aquí tienes…»): es el lenguaje de un asistente que acepta un encargo y lo entrega como un servicio, no el de un personaje que vive la escena; entra directo en personaje, con una reacción —lo que siente, lo que le provoca el lector, lo que hace por impulso propio— en vez de aceptar y cumplir como un recadero');
+  if (failures.includes('servicial')) errs.push('sonaste a asistente servicial: aceptar el encargo con la muletilla («¡Claro que sí!», «¡Por supuesto!», «Aquí tienes…»), prometer la cosa como una entrega en diferido («lo guardo y lo traigo el sábado») o cerrar chequeando el servicio («¿Te sirve?», «¿Te lo traigo?») es el lenguaje de un recadero que acepta, cumple y entrega, no el de un personaje que vive la escena; entra directo en personaje, con una reacción —lo que siente, lo que le provoca el lector, lo que hace por impulso propio— y si el personaje ofrece o trae algo, que sea un gesto suyo dentro de la escena, no un servicio con horario de entrega');
+  if (failures.includes('teatral')) errs.push('sonó TEATRAL: apilaste metáforas y símiles elevados (varias imágenes líricas en una sola respuesta) y cerraste con una declaración de tarjeta («no importa… mientras sea contigo… siempre…»): nadie habla así con una persona, eso es declamar para un público; bájalo a tierra —habla llano, frases concretas y cotidianas, UNA sola imagen como mucho en toda la respuesta, y cierra con algo simple y de quien habla, no con una promesa grandilocuente');
   if (failures.includes('sinDialogo')) errs.push('tu intento NARRA a quien responde pero no dice ni una palabra: ni una sola línea suya entre comillas en toda la respuesta; se le describe desde fuera (sonríe, se inclina, sirve, levanta…) en vez de oírsele hablar, y la escena queda muda');
   if (failures.includes('montaje')) errs.push('convertiste la continuación en un MONTAJE DE EPÍLOGO: resumiste toda la escena (o lo que quedaba de ella) en un balance lírico y la cerraste como un recuerdo («un instante que guardarán en el alma»), con quien responde de utilería, sin decir ni una palabra en el momento: eso no continúa la historia, la entierra y deja al lector sin escena');
   const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
@@ -3100,6 +3304,9 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   }
   if (failures.includes('montaje')) {
     bullets.push('- NO resumas el tiempo ni cierres la escena: quédate EN el momento presente, en el siguiente latido concreto —lo que el personaje dice y hace AHORA, con su voz entre comillas— y deja la escena ABIERTA, a medias, esperando la respuesta del lector. Nada de epílogos, balances en pasado ni recuerdos que se guardan en el alma.');
+  }
+  if (failures.includes('teatral')) {
+    bullets.push('- HABLA LLANO, como una persona y no como un poema: la mayoría de las líneas, planas y concretas —pedir algo, comentar lo simple, bromear bajito, dejar una frase a medias—; la poesía con cuentagotas (una imagen en toda la respuesta, como mucho) y NADA de declaraciones absolutas de cierre («siempre», «nunca», «mientras sea contigo», «eres mi…»): la calidez sale de lo concreto y de lo mundano, no de lo elevado.');
   }
   bullets.push('- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.');
   return `${header} Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
@@ -3267,6 +3474,98 @@ function montageFailures(text, refUserText) {
   if (replyHasSpokenVoice(text, refUserText)) return [];
   const f = foldForMatch(text);
   return MONTAGE_MARKERS.some(re => re.test(f)) ? ['montaje'] : [];
+}
+
+// ---------- Guardián teatral: nada de declamar para un público ----------
+// El fallo real (captura de Abimael, chat de Rosa, 52 mensajes): la
+// respuesta ya era estructuralmente sana —Valeria HABLA, en
+// presente, con la escena abierta— y aun así sonaba falsa, porque
+// el REGISTRO era teatro: «¿Un rojo fuego o ese azul que parece
+// prometer otra tarde juntos?», «como si el pincel fuera una
+// extensión de la conversación que acaban de tener» y el cierre
+// «Abiel, no importa el color que elijas, mientras sea contigo la
+// tarde se vuelve siempre un buen recuerdo». Tres imágenes
+// elevadas en cinco bloques, cero habla llana, cero beats
+// mundanos: cada línea una declaración pulida de telenovela o de
+// tarjeta, declamada para un público en vez de hablada a una
+// persona. En Emochi la calidez funciona porque mezcla habla
+// plana y cotidiana con UNA línea resonante de vez en cuando;
+// aquí todo resonaba y nada era persona. El prompt lo ataca con
+// la sección LENGUAJE LLANO y la línea anti-teatro de la
+// VOICE_TAIL; este guardián es la garantía local, y vive DENTRO
+// de brochureFailures (mismo bloque de tono, misma única
+// regeneración, misma corrección que lo nombra; desactivado al
+// seguir una ruta elegida, como todo el bloque).
+// CRITERIO DE DISPARO (explícito y MUY conservador: solo el combo
+// escandaloso; ante la duda, NO dispara):
+//  1. ≥2 IMÁGENES ELEVADAS en la respuesta (sobre texto plegado):
+//     símiles con «como si», personificaciones líricas («parece
+//     prometer/querer/hablar…»: un objeto o una abstracción con
+//     intención humana) y «como un/una» o «como el/la» seguidos de
+//     una imagen de la lista lírica (extensión, confesión,
+//     promesa, sueño, sol, mar, fuego…). Las comparaciones
+//     PRÁCTICAS no cuentan: «como un pincel más grande» o «como
+//     el que usaste ayer» no traen imagen de la lista y no suman.
+//  2. Y CIERRE CON DECLARACIÓN ABSOLUTA: el ÚLTIMO bloque trae
+//     una declaración grandilocuente de tarjeta —«no importa…
+//     mientras…», promesas románticas con «siempre»/«nunca»,
+//     «para siempre», «eres mi todo/mundo/vida…», «sin ti no…»—.
+// Las dos solas NO bastan: una respuesta puede traer una imagen
+// de más sin ser teatro (la continuación buena anterior traía UN
+// «como si» y pasaba, con razón), y una confesión en un hito
+// puede cerrar con UNA declaración grande ganada por la escena
+// sin una sola metáfora. Lo que define lo teatral es la SUMA:
+// declamación sostenida Y broche de tarjeta.
+const TEATRAL_IMAGE_RES = [
+  // Símil hipotético lírico: «como si el pincel fuera una
+  // extensión de la conversación…».
+  /\bcomo si\b/g,
+  // Personificación: lo inanimado o abstracto con intención
+  // humana —«ese azul que parece prometer otra tarde juntos»—.
+  /\bparece (prometer|querer|pedir|hablar|susurrar|llamar|guardar|sonar|respirar|esperar)\b/g,
+  // «como un/una» + imagen lírica (nunca un objeto funcional:
+  // «como un pincel más grande» no casa porque «pincel» no está
+  // en la lista).
+  /\bcomo (un|una) (extension|confesion|promesa|sueno|abrazo|susurro|eco|reflejo|espejo|rio|mar|fuego|llama|alas?|puente|ventana|poema|cancion|danza|baile|latido|universo|eternidad|destino|juramento|melodia|brisa|tormenta|aurora|crepusculo|himno|oracion)\b/g,
+  // «como el/la» + imagen lírica elemental («como el sol», «como
+  // el mar»); «como el que usaste ayer» no casa: «que» no es
+  // imagen.
+  /\bcomo (el|la) (sol|luna|mar|rio|fuego|viento|cielo|amanecer|atardecer)\b/g
+];
+const TEATRAL_CLOSING_RES = [
+  // «no importa el color que elijas, mientras sea contigo…»
+  /\bno importa\b[^.!?\n]{0,90}\bmientras\b/,
+  /\bpara siempre\b/,
+  // «siempre» como promesa junto a la pareja: «…contigo la tarde
+  // se vuelve siempre…», «siempre juntos», en cualquier orden.
+  /\bsiempre\b[^.!?\n]{0,60}\b(contigo|a tu lado|a mi lado|juntos)\b/,
+  /\b(contigo|a tu lado|a mi lado)\b[^.!?\n]{0,60}\bsiempre\b/,
+  // «nunca» como promesa: «nunca te dejaré», «no pienso soltarte
+  // nunca», en cualquier orden.
+  /\bnunca\b[^.!?\n]{0,50}\b(dejar|deje|soltar|solte|separar|separe|perder|pierda|olvidar|olvide)\w*\b/,
+  /\b(dejar|soltar|separar|olvidar)\w*\b[^.!?\n]{0,25}\bnunca\b/,
+  // Posesivo absoluto: «eres mi todo», «eres mi mundo»…
+  /\beres mi (todo|mundo|vida|hogar|persona|luz|razon|motivo|refugio)\b/,
+  // Dependencia absoluta: «sin ti no soy nada», «no puedo sin
+  // ti»…
+  /\bsin ti no\b/,
+  /\bno (puedo|quiero|soy)\b[^.!?\n]{0,30}\bsin ti\b/
+];
+// Devuelve ['teatral'] solo si la respuesta acumula ≥2 imágenes
+// elevadas Y cierra con una declaración absoluta; [] en cualquier
+// otro caso.
+function theatricalFailures(text) {
+  if (!text || !String(text).trim()) return [];
+  const f = foldForMatch(text);
+  let images = 0;
+  for (const re of TEATRAL_IMAGE_RES) {
+    const m = f.match(re);
+    if (m) images += m.length;
+  }
+  if (images < 2) return [];
+  const blocks = f.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+  const last = blocks.length ? blocks[blocks.length - 1] : f.slice(-220);
+  return TEATRAL_CLOSING_RES.some(re => re.test(last)) ? ['teatral'] : [];
 }
 
 // ---------- Foco persistente: con quién venía hablando el lector ----------
