@@ -2302,18 +2302,60 @@ const TAIL_MAX_CHARS = 4000;
 // servidor recortaba el FINAL de la dirección —justo la cláusula
 // de separación—. Prioridad: dirección íntegra > voz íntegra >
 // voz recortada > dirección recortada al tope exacto.
-function withVoiceTail(tail) {
+function withVoiceTail(tail, voice = VOICE_TAIL) {
   const dir = String(tail || '').trim();
-  if (!dir) return VOICE_TAIL;
-  const full = dir + '\n\n' + VOICE_TAIL;
+  if (!dir) return voice;
+  const full = dir + '\n\n' + voice;
   if (full.length <= TAIL_MAX_CHARS) return full;
   const room = TAIL_MAX_CHARS - dir.length - 2; // el '\n\n' que las une
   if (room > 200) {
-    const cut = VOICE_TAIL.slice(0, room);
+    const cut = voice.slice(0, room);
     const lastDot = cut.lastIndexOf('. ');
     return dir + '\n\n' + (lastDot > 80 ? cut.slice(0, lastDot + 1) : cut.trimEnd());
   }
   return dir.slice(0, TAIL_MAX_CHARS);
+}
+
+// REGISTRO DE ESCENA (2026-12-21): la VOICE_TAIL manda «esto es un
+// WhatsApp… a veces tu respuesta entera es UNA frase» — perfecto
+// para la charla cotidiana, pero en una escena de rol dramática es
+// un techo: comparación real A/B del propio Abimael, misma escena
+// de la ex tóxica en el centro comercial: Emochi respondió ~200
+// palabras en 3 bloques (ella le hunde más los dientes en la camisa,
+// lo agarra de la solapa, el pasillo se queda en silencio, la gente
+// mira) y GigaChat respondió 20 palabras ([Se ríe entre dientes] +
+// «¿Y a ti qué te importa?» + [Se inclina ligeramente]): deflectó,
+// soltó el cuerpo a mitad de escena y dejó el mundo vacío. Cuando
+// el último mensaje del personaje ya ES una escena (largo, en
+// bloques), la cola cambia de registro: escena completa,
+// continuidad física, energía igualada, mundo que reacciona y
+// conflicto que no se ablanda en un turno. Si el momento se calma,
+// la propia cola devuelve a la naturalidad breve: manda el
+// momento, no una plantilla.
+const SCENE_TAIL = `REGISTRO DE ESCENA — ESTO MANDA SOBRE EL ESTILO DEL HISTORIAL:
+Estás en una ESCENA de rol viva, no en un WhatsApp: tu respuesta es un turno de escena completo — varios bloques que respiran: narración, diálogo, narración, con el cuerpo y el lugar presentes.
+Formato: narración entre [corchetes], diálogo [Nombre]: "*frase*", sms [Nombre (sms)]: *frase*; nada de texto suelto.
+Continuidad física: lo que estaba pasando SIGUE pasando o evoluciona — si lo agarrabas, lo mordías o lo mirabas de cerca, eso no se evapora entre turnos; solo cambia si algo en la escena lo cambia.
+Iguala la energía que te lanzan: si te gritan o te provocan, no deflectes con una frase corta e ingeniosa; responde desde la emoción de tu personaje, con el cuerpo, y deja el conflicto abierto — no lo resuelvas ni lo ablandes en un turno.
+El mundo reacciona: el lugar, los sonidos y la gente alrededor existen y responden a lo que pasa entre ustedes.
+La emoción se muestra en el cuerpo —un gesto que la traiciona, un detalle concreto—, no se nombra; lo que tu personaje oculta se deja entrever, no se explica.
+Si el momento se calma y se vuelve cotidiano, baja a la naturalidad breve de siempre: la escena manda el tamaño, no una plantilla.`;
+
+// ¿El turno va en registro de escena? Se decide por el ÚLTIMO
+// mensaje del personaje (que en un chat nuevo es el saludo): si ya
+// es una escena desplegada (≥350 caracteres en ≥3 bloques), el
+// chat vive en ese registro. Un saludo de café en un solo bloque,
+// por largo que sea, no lo activa; una respuesta dramática larga
+// a mitad de chat, sí.
+function sceneRegisterActive() {
+  const msgs = (typeof state !== 'undefined' && state && state.messages) || [];
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role !== 'assistant') continue;
+    const c = String(msgs[i].content || '');
+    const blocks = c.split(/\n\s*\n/).filter(b => b.trim().length > 0);
+    return c.length >= 350 && blocks.length >= 3;
+  }
+  return false;
 }
 
 async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false, toneGuard = true, continuation = false } = {}) {
@@ -2457,6 +2499,9 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     const tailParts = [];
     if (guard) tailParts.push(guard.tail || secondaryTurnInstruction(guard.sc));
     if (presenceActive) tailParts.push(departureTurnInstruction(destName));
+    // Registro del turno: escena desplegada o charla WhatsApp,
+    // según el último mensaje del personaje (ver SCENE_TAIL).
+    const voiceTail = sceneRegisterActive() ? SCENE_TAIL : VOICE_TAIL;
     const data = await callAi({
       extraInstruction,
       // La cola del turno: la instrucción de turno del secundario, o
@@ -2465,7 +2510,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // de separación si el turno la trae, y SIEMPRE al final la
       // cola de voz permanente (withVoiceTail): la dirección manda
       // en los hechos y la voz, en cómo suena la respuesta.
-      tailInstruction: withVoiceTail(tailParts.join('\n\n')),
+      tailInstruction: withVoiceTail(tailParts.join('\n\n'), voiceTail),
       excludeLastAssistant: replaceLast
     });
     let text = cleanReply(data && data.text, character);
@@ -2500,7 +2545,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (presenceActive) tailPartsS.push(departureTurnInstruction(destName));
         const textN = await regenCallAi({
           extraInstruction,
-          tailInstruction: withVoiceTail(tailPartsS.join('\n\n')),
+          tailInstruction: withVoiceTail(tailPartsS.join('\n\n'), voiceTail),
           excludeLastAssistant: replaceLast,
           appendMessages: failedAttempts.map(t => ({ role: 'assistant', content: t }))
         });
@@ -2528,7 +2573,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (guard) tailPartsP.push(guard.tail || secondaryTurnInstruction(guard.sc));
         const textP = await regenCallAi({
           extraInstruction,
-          tailInstruction: withVoiceTail(tailPartsP.join('\n\n')),
+          tailInstruction: withVoiceTail(tailPartsP.join('\n\n'), voiceTail),
           excludeLastAssistant: replaceLast,
           appendMessages: [{ role: 'assistant', content: failedAttempt }]
         });
@@ -2603,7 +2648,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (presenceActive) tailPartsT.push(departureTurnInstruction(destName));
         const textT = await regenCallAi({
           extraInstruction,
-          tailInstruction: withVoiceTail(tailPartsT.join('\n\n')),
+          tailInstruction: withVoiceTail(tailPartsT.join('\n\n'), voiceTail),
           excludeLastAssistant: replaceLast,
           appendMessages: [{ role: 'assistant', content: failedAttempt }]
         });
@@ -2642,7 +2687,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         if (guard) partsF.push(guard.tail || secondaryTurnInstruction(guard.sc));
         const textF = await regenCallAi({
           extraInstruction,
-          tailInstruction: withVoiceTail(partsF.join('\n\n')),
+          tailInstruction: withVoiceTail(partsF.join('\n\n'), voiceTail),
           excludeLastAssistant: replaceLast,
           appendMessages: [{ role: 'assistant', content: failedAttempt }]
         });
