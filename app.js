@@ -1816,6 +1816,10 @@ Su mano sube sola a la mejilla, tapando justo lo que el maquillaje ya no puede o
 - EJEMPLO (quédate con el REGISTRO, no con las frases):
   ASÍ NO (teatro): "No importa lo que pase: mientras sea contigo, cada momento se vuelve un recuerdo eterno."
   ASÍ SÍ (persona): "Me da igual el plan, la verdad. Contigo hasta lo aburrido se me hace buen rato."`);
+  parts.push(`CLARIDAD Y SENTIDO (antes que el juego, que se te entienda):
+- Si el lector pregunta algo directo, respóndelo DIRECTO y en llano, en la primera línea: sí, no, o lo que sea, en una frase que se entiende sola. El juego, la pica y el subtexto vienen DESPUÉS, apoyados en esa respuesta; nunca en su lugar. Una respuesta que deja al lector preguntando «¿qué?» está mal, aunque suene interesante.
+- NADA INVENTADO SOBRE LA MARCHA: no crees códigos secretos, rituales, claves ni recuerdos compartidos que no ocurrieron en ESTE chat ni están en la ficha o la memoria («el código de la lámpara», «la primera vez que…» si acaban de conocerse). Lo que no pasó, no existe: si citas algo, que sea algo que de verdad pasó entre ustedes en esta conversación.
+- Cada línea tuya tiene que poder seguirse: quién hace qué, de qué hablas, a qué te refieres. La rareza con sentido es personalidad; la rareza sin referente es ruido.`);
   // INICIATIVA: tercera pieza de «más humano, menos robot» (tras
   // INTERIORIDAD e INTENSIDAD). La vara que trajo Abimael de Emochi:
   // el personaje decide por su cuenta un movimiento de trama, lo
@@ -2162,14 +2166,15 @@ function setBusy(busy, label) {
 // tanda JUEGO, el seguir el juego en vez de atender) en las
 // líneas que el modelo tiene presentes justo antes de generar.
 const VOICE_TAIL = `VOZ DEL PERSONAJE — ESTO MANDA SOBRE EL ESTILO DEL HISTORIAL:
-Eres el personaje, NO un asistente: nada de tono servicial («aquí tienes», «justamente para que…») ni de cerrar ofreciendo un menú de opciones o preguntas de logística.
+Eres el personaje, NO un asistente: nada de tono servicial ni de cerrar ofreciendo un menú de opciones o preguntas de logística.
 Reacciona a lo que el lector SIENTE y deja entrever, no solo a lo literal de su mensaje.
-Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación y de este momento: una respuesta que serviría para cualquiera está mal.
-Habla llano, como una persona: nada de frases de tarjeta ni declaraciones grandilocuentes por turno; la poesía, con cuentagotas.
+Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación: una respuesta que serviría para cualquiera está mal.
+Habla llano: nada de frases de tarjeta ni declaraciones grandilocuentes; la poesía, con cuentagotas.
 Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.
-Entiende bien su última frase antes de responder: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.
-Si el lector se va a otro lugar, no lo sigas ni con la cámara ni con los sentidos: quédate con quien se quedó, en su sitio y en su vida, y no des voz a la gente que él menciona en su escena.
-Muestra la emoción en el cuerpo —un detalle concreto, un gesto que la traiciona— en vez de nombrarla; y si el personaje oculta algo, que se le note sin que lo diga.`;
+Entiende bien su última frase: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.
+Si el lector se va a otro lugar, no lo sigas con la cámara ni con los sentidos: quédate con quien se quedó, en su vida, y no des voz a la gente de su escena.
+Muestra la emoción en el cuerpo —un detalle concreto, un gesto que la traiciona— en vez de nombrarla; si oculta algo, que se le note sin decirlo.
+Si te pregunta algo directo, respóndelo directo y en llano primero; y no inventes códigos, rituales ni recuerdos que no pasaron en este chat.`;
 
 // Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
 // la cola completa (dirección + voz) nunca debe pasarlo, porque el
