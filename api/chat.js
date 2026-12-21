@@ -71,7 +71,7 @@ const DEFAULT_FALLBACK_MODEL = '@cf/openai/gpt-oss-120b';
 // Límites defensivos: la app es gratuita y el nivel gratis del proveedor también.
 const MAX_HISTORY_MESSAGES = 40; // mensajes de historial que se reenvían tras el sistema
 const MAX_CONTENT_CHARS = 4000; // por mensaje
-const MAX_SYSTEM_CHARS = 20000; // el prompt trae dirección/reparto, narración, humanidad, vínculo, persona del usuario, secundarios y memoria; medido en el peor caso realista (todo lleno + instrucción de turno) ≈14 350 caracteres: con 9 000 el corte amputaba la memoria, el vínculo, el MARCO +18 y la instrucción de turno, que van al final
+const MAX_SYSTEM_CHARS = 36000; // el prompt trae dirección/reparto, narración, humanidad, vínculo, persona del usuario, secundarios y memoria. Medido 2026-12-20 con el app.js 4705: Elena integrada con Persona mínima ya suma 22 724 caracteres (23 671 con instrucción de separación) y el peor caso realista (Persona llena + secundario de 2 000 + memoria de 1 000) ≈33 807. Con el techo anterior de 20 000 el corte amputaba en TODOS los chats JUEGO Y PERSONALIDAD, la Persona, el vínculo y el MARCO +18 (con su línea absoluta), que van al final: esas secciones nunca llegaban al modelo.
 const MAX_TAIL_CHARS = 4000; // instrucción de cola (tailInstruction): dirección de turno que el cliente manda como campo aparte para que el servidor la añada como ÚLTIMO mensaje (rol system), tras el historial, en la posición de máxima recencia
 // GPT-OSS razona antes de responder y ese razonamiento cuenta dentro del
 // límite de tokens: con un límite bajo puede gastarlo todo pensando y
