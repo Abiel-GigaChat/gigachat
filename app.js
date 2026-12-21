@@ -2042,7 +2042,7 @@ function withVoiceTail(tail) {
   return dir + '\n\n' + (lastDot > 80 ? cut.slice(0, lastDot + 1) : cut.trimEnd());
 }
 
-async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false, toneGuard = true } = {}) {
+async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false, toneGuard = true, continuation = false } = {}) {
   const chat = state.currentChat;
   const character = state.currentCharacter;
   if (!chat || !character || state.busy) return;
@@ -2105,7 +2105,18 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // La continuación de una RUTA elegida no pasa por el guardián
     // de tono (sendRoute lo desactiva): la ruta elegida ES el
     // mensaje del lector y seguirla puede repetir sus elementos
-    // legítimamente; no es un envío libre.
+    // legítimamente; no es un envío libre. Esa exención cubre SOLO
+    // esa respuesta (tono y diálogo: el bloque entero está apagado)
+    // y NO se hereda: un «Seguir historia» posterior es un turno de
+    // continuación normal (continuation: true, lo pasa onContinue)
+    // con el guardián de tono, el de diálogo y el de montaje
+    // activos — antes ese Seguir quedaba de facto sin inspeccionar:
+    // el bloque juzgaba la continuación contra el último mensaje
+    // del lector, que era el texto de la ruta (una acción en
+    // primera persona, sin señales conversacionales), así que
+    // dialogueFailures ni siquiera miraba si el personaje hablaba,
+    // y brochureFailures no tiene ningún vicio para el montaje
+    // lírico que resume la escena y la cierra como epílogo.
     const tailParts = [];
     if (guard) tailParts.push(guard.tail || secondaryTurnInstruction(guard.sc));
     if (presence) tailParts.push(departureTurnInstruction());
@@ -2222,8 +2233,22 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // trae el SMS del secundario y su voz entre asteriscos solo
       // se reconoce como voz si el texto de referencia es el
       // mensaje de canal que puso el foco.
+      // CONTINUACIÓN («Seguir historia», continuation): también es
+      // conversacional por construcción —es el turno del personaje
+      // de seguir SU escena— y el chequeo de diálogo se aplica
+      // SIEMPRE, incluido el Seguir que viene justo después de
+      // elegir una ruta: sin esto, ese Seguir se juzgaba contra el
+      // texto de la ruta (una acción en primera persona sin señales
+      // conversacionales) y dialogueFailures devolvía [] sin mirar,
+      // así que una continuación muda pasaba entera. Y solo en
+      // continuaciones corre además el chequeo de MONTAJE
+      // (montageFailures): sin diálogo y con marcadores de
+      // cierre/resumen temporal, la continuación no continúa la
+      // escena: la resume y la entierra como epílogo.
+      const toneRefText = guard ? guard.userText : toneUserText;
       const toneFailures = [...brochureFailures(text, toneUserText),
-        ...dialogueFailures(text, guard ? guard.userText : toneUserText, { addressed: !!guard })];
+        ...dialogueFailures(text, toneRefText, { addressed: !!guard || continuation })];
+      if (continuation) toneFailures.push(...montageFailures(text, toneRefText));
       if (toneFailures.length) {
         const failedAttempt = text;
         const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt)];
@@ -2598,6 +2623,18 @@ function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') 
 // en apertura o la muletilla de aceptación seguida de cumplimiento.
 // Mismo bloque, misma única regeneración, misma corrección por
 // cola que ahora también nombra este vicio.
+// v4 (tanda SEGUIR SIN MONTAJE): el video de la Ruta buena destapó
+// que el Seguir posterior a una ruta quedaba sin inspección de
+// diálogo (se juzgaba contra el texto de la ruta, no conversacional
+// según isConversationalTurn) y que ningún vicio cazaba el montaje
+// lírico que resume la escena y la cierra como epílogo. Ahora los
+// turnos de continuación (continuation) se juzgan conversacionales
+// por construcción —sinDialogo corre siempre en Seguir— y suma el
+// vicio 'montaje' (montageFailures: continuación muda + marcadores
+// de cierre/resumen temporal), con su corrección propia. La
+// dirección de Seguir (CONTINUE_INSTRUCTION) se reescribió
+// anti-montaje. La exención de la ruta sigue intacta y acotada a
+// su propia respuesta (ver sendRoute).
 
 // Fórmulas de validación de asistente PROSCRITAS como apertura. La
 // lista nace de la fórmula real cazada en vivo («Me encanta esa
@@ -3044,6 +3081,7 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   if (failures.includes('menu')) errs.push('cerraste ofreciendo un menú de opciones logísticas («¿quieres que lo apliquemos juntos o prefieres que lo haga yo?»), como un asistente que espera que el lector organice la escena: eso suena a máquina; cierra con una reacción, una línea con carga o una propuesta en personaje, decidida por quien habla, no con un catálogo A o B');
   if (failures.includes('servicial')) errs.push('abriste con una fórmula de asistente servicial («¡Claro que sí!», «¡Por supuesto!», «con gusto», «Aquí tienes…»): es el lenguaje de un asistente que acepta un encargo y lo entrega como un servicio, no el de un personaje que vive la escena; entra directo en personaje, con una reacción —lo que siente, lo que le provoca el lector, lo que hace por impulso propio— en vez de aceptar y cumplir como un recadero');
   if (failures.includes('sinDialogo')) errs.push('tu intento NARRA a quien responde pero no dice ni una palabra: ni una sola línea suya entre comillas en toda la respuesta; se le describe desde fuera (sonríe, se inclina, sirve, levanta…) en vez de oírsele hablar, y la escena queda muda');
+  if (failures.includes('montaje')) errs.push('convertiste la continuación en un MONTAJE DE EPÍLOGO: resumiste toda la escena (o lo que quedaba de ella) en un balance lírico y la cerraste como un recuerdo («un instante que guardarán en el alma»), con quien responde de utilería, sin decir ni una palabra en el momento: eso no continúa la historia, la entierra y deja al lector sin escena');
   const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
   const header = soloSinDialogo
     ? 'CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR NARRA AL PERSONAJE SIN DEJARLO HABLAR Y QUEDA DESCARTADO.'
@@ -3059,6 +3097,9 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   }
   if (failures.includes('menu')) {
     bullets.push('- Si quien habla propone algo, que proponga UNA sola cosa, en personaje y con ganas —su decisión, su ocurrencia del momento—, no un menú de alternativas A o B para que el lector elija la logística: el personaje vive la escena, no la coordina.');
+  }
+  if (failures.includes('montaje')) {
+    bullets.push('- NO resumas el tiempo ni cierres la escena: quédate EN el momento presente, en el siguiente latido concreto —lo que el personaje dice y hace AHORA, con su voz entre comillas— y deja la escena ABIERTA, a medias, esperando la respuesta del lector. Nada de epílogos, balances en pasado ni recuerdos que se guardan en el alma.');
   }
   bullets.push('- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.');
   return `${header} Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
@@ -3169,6 +3210,63 @@ function dialogueFailures(text, userText, { addressed = false } = {}) {
   if (!text || !String(text).trim()) return [];
   if (!addressed && !isConversationalTurn(userText)) return [];
   return replyHasSpokenVoice(text, userText) ? [] : ['sinDialogo'];
+}
+
+// ---------- Guardián de montaje: «Seguir historia» no es un epílogo ----------
+// El fallo real (video de Abimael): eligió la Ruta buena (pintar
+// juntos al atardecer) y pulsó «Seguir historia»; la continuación
+// salió un MONTAJE POÉTICO sin una sola línea de diálogo: narración
+// lírica genérica que resumía TODA la tarde y la cerraba como
+// epílogo («La tarde se vuelve un recuerdo brillante, un instante
+// que ambos guardarán en el alma…», encima reciclando la frase de
+// la propia ruta), con la personaje de utilería: no habla ni quiere
+// nada. Pasó todos los filtros: sinDialogo no la miró (el Seguir se
+// juzgaba contra el texto de la ruta, que no es «conversacional»
+// según los criterios de isConversationalTurn) y brochureFailures
+// no tiene ningún vicio para el resumen-epílogo. Este chequeo corre
+// SOLO en turnos de continuación (generateReply con continuation) y
+// vive en el mismo bloque de tono (misma única regeneración, misma
+// corrección por cola que nombra el vicio).
+// CRITERIO (las DOS condiciones, conservador):
+//  1. La continuación es MUDA: quien responde no dice ni una
+//     palabra (replyHasSpokenVoice, con la misma noción de voz que
+//     sinDialogo —en un foco de canal, su texto entre asteriscos
+//     cuenta como hablar—). Si habla, no es montaje por aquí: la
+//     mudez a secas ya la juzga sinDialogo.
+//  2. Trae MARCADORES DE CIERRE/RESUMEN TEMPORAL: la escena dada
+//     por terminada y guardada como recuerdo (la tarde «se vuelve
+//     un recuerdo», «guardarán en el alma»), el balance en pasado
+//     de la escena completa («fue una tarde inolvidable») o la
+//     despedida/recogida que la clausura. Sin marcadores NO
+//     dispara: una continuación breve puramente narrativa pero EN
+//     PRESENTE y sin cerrar la escena no es montaje (la juzgará
+//     sinDialogo si es muda, como manda el criterio de Seguir).
+// Sobre texto plegado (minúsculas, sin acentos).
+const MONTAGE_MARKERS = [
+  // La escena convertida en recuerdo: «la tarde se vuelve un
+  // recuerdo brillante», «quedó como un instante…».
+  /\bse (vuelve|volvio|convirtio) (ya )?(en )?(un|una) (recuerdo|instante|momento)\b/,
+  /\b(quedo|quedara|sera) (grabado |ya )?(como )?(un|una) (recuerdo|instante|momento)\b/,
+  /\bun (recuerdo|instante|momento) (que|inolvidable|eterno)\b/,
+  // La escena guardada en el alma/corazón/memoria, en futuro de
+  // balance: «un instante que ambos guardarán en el alma».
+  /\bguardar(a|an|as)\b[^.!?\n]{0,60}\b(alma|corazon|memoria|pecho)\b/,
+  /\b(guardaran|recordaran|atesoraran) (en|para|por)\b/,
+  /\bpara siempre\b[^.!?\n]{0,40}\b(recuerdo|alma|corazon|memoria)\b/,
+  // Balance en pasado de la escena completa: «fue una tarde
+  // inolvidable», «así terminó la tarde».
+  /\b(fue|habia sido) una (tarde|noche|manana|velada) (inolvidable|magica|perfecta|hermosa|especial|maravillosa)\b/,
+  /\basi (termino|acabo|concluyo) (la|esa|esta|el|todo)\b/,
+  // La clausura narrada: se despiden, vuelven a casa, recogen todo.
+  /\bse despidieron\b/,
+  /\bvolvier(on|o) a casa\b/,
+  /\brecogieron todo\b/
+];
+function montageFailures(text, refUserText) {
+  if (!text || !String(text).trim()) return [];
+  if (replyHasSpokenVoice(text, refUserText)) return [];
+  const f = foldForMatch(text);
+  return MONTAGE_MARKERS.some(re => re.test(f)) ? ['montaje'] : [];
 }
 
 // ---------- Foco persistente: con quién venía hablando el lector ----------
@@ -3556,7 +3654,21 @@ async function onRedo() {
   });
 }
 
-const CONTINUE_INSTRUCTION = 'CONTINUAR: sigue la historia desde el último mensaje, sin repetirlo ni resumirlo. Añade un avance nuevo, breve, en el mismo estilo.';
+// La dirección de «Seguir historia». La versión anterior era una
+// sola línea («sigue la historia desde el último mensaje, sin
+// repetirlo ni resumirlo. Añade un avance nuevo, breve») y dejaba
+// la puerta abierta al fallo del video: prohibía resumir EL ÚLTIMO
+// MENSAJE, pero no resumir TODA LA ESCENA ni cerrarla como
+// epílogo, y no pedía diálogo ni presente: el modelo entregó un
+// montaje lírico de la tarde entera, sin una palabra del personaje.
+// Esta versión es la dirección anti-montaje explícita; el respaldo
+// por sistema es el chequeo de montaje del bloque de tono
+// (montageFailures), que solo corre en estos turnos.
+const CONTINUE_INSTRUCTION = `CONTINUAR: sigue la historia desde el último mensaje, sin repetirlo ni resumirlo. Continúa EN la escena, en presente, latido a latido: el siguiente momento concreto, no el resumen de lo que queda de escena.
+- PROHIBIDO resumir el tiempo, saltar al final de la escena o cerrarla como un epílogo («un recuerdo que guardarán en el alma»): la escena queda ABIERTA, a medias, esperando la respuesta del lector.
+- Quien está en escena HABLA y actúa AHORA: la continuación trae su voz entre comillas y cosas concretas que hace en este momento (una frase, un gesto, una decisión suya), no un montaje lírico de todo lo que pasó o pasará.
+- Nada de lirismo genérico intercambiable («como si fuera una varita mágica»): cada frase debe ser de ESTA escena y de ESTE personaje, con su voz y su personalidad.
+- Avance breve: un solo paso de la escena, en el mismo estilo y con el formato de escritura de la app.`;
 async function onContinue() {
   if (state.busy) return;
   hideRoutes();
@@ -3564,16 +3676,21 @@ async function onContinue() {
   // si el lector venía con un secundario, «Seguir historia» continúa
   // con ESE personaje —dirección de continuación en el sistema y en
   // la cola, y guardián activo con las mismas heurísticas—. Si no
-  // hay foco secundario, Seguir queda exactamente como siempre.
+  // hay foco secundario, la continuación va con la dirección
+  // anti-montaje a secas. En AMBOS casos el turno es de
+  // continuación (continuation: true): el guardián de tono juzga la
+  // respuesta como turno conversacional (el personaje tiene que
+  // hablar) y corre además el chequeo de montaje.
   const focus = currentFocusSecondary();
   if (!focus) {
-    await generateReply({ extraInstruction: CONTINUE_INSTRUCTION });
+    await generateReply({ extraInstruction: CONTINUE_INSTRUCTION, continuation: true });
     return;
   }
   const focusInstruction = secondaryContinueInstruction(focus.sc, focus.userText);
   await generateReply({
     extraInstruction: CONTINUE_INSTRUCTION + '\n\n' + focusInstruction,
-    guard: { sc: focus.sc, userText: focus.userText, tail: focusInstruction }
+    guard: { sc: focus.sc, userText: focus.userText, tail: focusInstruction },
+    continuation: true
   });
 }
 
@@ -3736,9 +3853,19 @@ async function sendRoute(route) {
   // Sin guardián de tono en esta continuación: la ruta elegida ES
   // el mensaje del lector (su acción) y seguirla puede repetir sus
   // elementos legítimamente; el detector de eco la juzgaría contra
-  // su propio texto. Los guardianes de hechos tampoco aplican aquí
-  // (no hay destinatario secundario ni separación detectados: la
-  // ruta es una acción, no un mensaje libre).
+  // su propio texto. DECISIÓN DOCUMENTADA: la exención cubre el
+  // bloque de tono ENTERO en esta respuesta —también el chequeo de
+  // diálogo (sinDialogo)— y SOLO en esta respuesta: es el turno en
+  // que el lector acaba de fijar él mismo la acción, y juzgarlo
+  // contra su propio texto daría falsos positivos. NO se extiende
+  // a ningún turno posterior: un «Seguir historia» tras la ruta es
+  // un turno de continuación normal (onContinue pasa
+  // continuation: true) y allí el guardián de tono, el de diálogo
+  // y el de montaje corren con todo su peso — fue exactamente ese
+  // Seguir el que en el video devolvió un montaje mudo sin que
+  // ningún chequeo lo mirara —. Los guardianes de hechos tampoco
+  // aplican aquí (no hay destinatario secundario ni separación
+  // detectados: la ruta es una acción, no un mensaje libre).
   await generateReply({ extraInstruction: routeDirection(route), toneGuard: false });
 }
 
