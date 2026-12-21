@@ -3934,7 +3934,8 @@ function departureTurnInstruction(destinationName) {
   const destino = destinationName
     ? `- En el destino está ${destinationName}, con quien el lector interactúa: la escena es con ${destinationName} allí, sin poblarla con ${mainName}.`
     : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él — y ${mainName} HABLA o actúa, no se queda de antena muda pensando en el lector. Si hace falta saltar el tiempo, un corte neutro ([Dos horas después]) y la historia se reanuda cuando vuelvan a compartir escena.
-- NO narres la escena del lector en su mundo (su llegada, lo que hace, mira o siente allí) y NI DES VOZ a la gente que él menciona en ella (su gerente, su asistente, un cliente): son escenografía de SU escena, no elenco.`;
+- NO narres la escena del lector en su mundo (su llegada, lo que hace, mira o siente allí) y NI DES VOZ a la gente que él menciona en ella (su gerente, su asistente, un cliente): son escenografía de SU escena, no elenco.
+- UNA SOLA DESPEDIDA: si ${mainName} se despide, es UNA línea breve en este turno, y nada más. Una vez que el lector salió, ya NO PUEDE OÍRLA: nada de seguir hablándole a la distancia en este turno ni en los siguientes (gritarle ánimos, darle encargos, pedirle que avise cuando llegue): sus líneas desde que él se va son para SU escena y su gente, no para él.`;
   return `INSTRUCCIÓN DE TURNO — SEPARACIÓN (continuidad física y de percepción): en su último mensaje, el lector se separa de ${mainName}: se va del lugar donde estaba con ${mainName} y se traslada a otro lugar SIN ${mainName}. En ESTA respuesta:
 - ${mainName} se queda donde estaba. NO aparece físicamente en el lugar nuevo del lector: no lo observa desde la entrada, no lo espera junto a la puerta, no se coloca a su lado y no le habla en persona. Que aparezca allí es un error de continuidad: nadie se teletransporta.
 - ${mainName} tampoco PERCIBE el lugar nuevo: nada de escuchar su ascensor, su oficina o las voces de su junta desde donde se quedó. Si no está en el lugar, ese lugar no existe para sus sentidos.
@@ -3991,7 +3992,7 @@ function presenceFailures(text) {
   // de juntas, el ascensor de su edificio, las voces de la
   // reunión). El caso real: «Elena permanece en el pasillo,
   // escuchando el murmullo de la oficina».
-  const perceptionFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,80}?\\b(escucha|escuchando|oye|oyendo|percibe|percibiendo)\\b(?:[^.!?\\n]){0,60}?\\b(oficina|sala de juntas|junta|ascensor|murmullo|voces|conversacion|reunion)\\b`, 'u');
+  const perceptionFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,80}?\\b(escucha|escuchando|oye|oyendo|percibe|percibiendo|observa|observando|ve|viendo)\\b(?:[^.!?\\n]){0,60}?\\b(oficina|sala de juntas|junta|ascensor|murmullo|voces|conversacion|reunion|garaje|motor|harley|moto|coche|carro)\\b`, 'u');
   const arrivalRe = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?\\b(llega|llegando|entra|entrando|acaba de llegar|toca la puerta|toca el timbre)\\b`, 'u');
   const sentences = reply.split(/(?<=[.!?…])\s+|\n+/);
   for (const s of sentences) {
@@ -4012,7 +4013,7 @@ function presenceCorrectionInstruction(destinationName) {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
   const destino = destinationName
     ? `- La escena es con ${destinationName} en el destino, sin poblarla con ${mainName}.`
-    : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él, hablando o actuando — no de antena muda. NO narres la escena del lector en su mundo ni des voz a la gente que él menciona en ella (su gerente, su asistente, un cliente).`;
+    : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él, hablando o actuando — no de antena muda. NO narres la escena del lector en su mundo ni des voz a la gente que él menciona en ella (su gerente, su asistente, un cliente). Y como mucho UNA despedida breve: el lector ya salió y no puede oírla, así que nada de seguir hablándole a la distancia.`;
   return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO: pusiste a ${mainName} en el lugar nuevo del lector o percibiendo ese lugar a distancia (lo observa desde la entrada, lo espera junto a la puerta, le habla en persona, o escucha su oficina / su junta / su ascensor desde donde se quedó), pero ${mainName} se quedó donde estaba: el lector se fue SIN ${mainName} y ${mainName} NO viajó con él, así que no puede estar en el destino ni oírlo. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
 - ${mainName} NO está en el lugar nuevo del lector, no lo observa, no lo espera, no se coloca junto a su puerta, no le habla en persona y no percibe nada de ese lugar.
 ${destino}
