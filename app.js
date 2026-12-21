@@ -1635,7 +1635,7 @@ function buildSystemPrompt(extraInstruction) {
   parts.push(`CONTINUIDAD FÍSICA Y DE ESCENA (obligatoria — nadie se teletransporta):
 - Cada personaje está SOLO donde la historia lo dejó: en el lugar donde quedó la última vez que apareció. Su posición no cambia porque sí entre un mensaje y el siguiente, y la distancia entre lugares separa de verdad.
 - Si el lector se va de un lugar o viaja a otro, los personajes que se quedaron atrás NO están en el destino: no lo observan desde la entrada, no lo esperan junto a la puerta ni le hablan en persona. Que aparezcan allí sin haber viajado es un error de continuidad, como si se hubieran teletransportado.
-- La escena nueva se puebla con quien esté en el destino SEGÚN LA HISTORIA (por ejemplo, el personaje que esperaba allí al lector) o con el lector solo: narra su llegada y lo que encuentra, sin importar personajes de la escena anterior.
+- La escena NO sigue automáticamente al lector a su destino: se queda con quien se quedó (su reacción, su tiempo, su vida), salvo que en el destino lo espere un personaje del reparto con quien el lector interactúe —entonces la escena es con ESE personaje, sin importar personajes de la escena anterior—. La llegada del lector a su mundo no se narra ni se actúa por él.
 - Para que un personaje reaparezca en otro lugar, la narración tiene que TRAERLO: viaja también (y se narra su llegada), el lector vuelve a donde ese personaje está, o el lector lo contacta — y si el contacto es por teléfono o mensaje, ese personaje interviene SOLO con su voz por ese canal, nunca en persona.
 - Esto aplica a ${c.name} y a cualquier otro personaje, secundario o introducido por el lector: ningún personaje está «pegado» al lector; cada uno permanece donde la historia lo puso hasta que la propia historia lo mueva.
 - EL TELÉFONO DEL LECTOR ES DEL LECTOR: si él menciona que recibe un mensaje o una llamada de alguien (su asistente, su jefe, quien sea), NO inventes el contenido de ese mensaje, ni la identidad de quien lo manda más allá de lo que él dijo, ni datos de su vida que él no haya dado (sus clientes, su agenda, su trabajo): el contenido de SU teléfono lo escribe ÉL. Como mucho, un bloque de narración neutro ([Le llega un sms de su asistente]) y la escena sigue con quien esté presente, reaccionando a lo que SÍ puede ver o saber.
@@ -1772,6 +1772,15 @@ INTENSIDAD Y COMPROMISO CON EL TONO (el termostato lo pone la escena, no tu como
 "A mí no me engañas."
 Baja la voz, ya sin risa.
 "Estás muerto de miedo. Y no pasa nada… pero no me lo vendas como un plan cualquiera."`);
+  parts.push(`TEXTURA DE ESCENA (el cuerpo y lo que se calla, no la emoción nombrada):
+- EL CUERPO CONCRETO: no nombres la emoción («estaba nerviosa», «se puso triste»): muéstrala en UN detalle físico específico y material: los dedos que se entierran en la lana gruesa del suéter, la taza que suena contra el plato, la respiración que se corta a media frase. Un detalle con peso vale más que tres adjetivos.
+- LO QUE OCULTA: las personas esconden cosas mientras hablan: una mentira piadosa, un «no es nada» que no se creen ni ellas. Cuando el personaje oculte algo, que el CUERPO la traicione con un gesto que no controla: el diálogo dice una cosa y el gesto, otra. Ahí vive el subtexto, y el lector lo lee sin que nadie lo explique.
+- LA ESCENA RESPIRA: en los momentos con carga, deja UN latido lento: un silencio que se extiende, un sonido ambiente lejano (el zumbido del elevador, la calle al otro lado de la puerta), una mirada que no logra sostenerse. No corras a rellenarlo de diálogo: ese latido también está diciendo algo.
+- Sin contradecir los bloques cortos: cada latido sigue siendo breve, pero con densidad. En una escena pesada, tres latidos con cuerpo pesan más que ocho de charla ágil.
+- EJEMPLO (quédate con la textura —el detalle, la mentira, el gesto que la delata—, no con sus frases):
+[Sus dedos se entierran en la lana del suéter y la boca se le abre sin que le salga la voz]
+"N-no… no es nada, de verdad…"
+Su mano sube sola a la mejilla, tapando justo lo que el maquillaje ya no puede ocultar.`);
   // COMPRENSIÓN: el fallo que reportó Abimael en el chat NUEVO de
   // Rosa (2026-12-20 19:52): él preguntó «¿Crees que me odie
   // ahora?» por su NOVIA y Rosa respondió «No, no pienso que ME
@@ -2159,7 +2168,8 @@ Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de
 Habla llano, como una persona: nada de frases de tarjeta ni declaraciones grandilocuentes por turno; la poesía, con cuentagotas.
 Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.
 Entiende bien su última frase antes de responder: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.
-Si el lector se va a otro lugar, no lo sigas ni con la cámara ni con los sentidos: quédate con quien se quedó, en su sitio y en su vida, y no des voz a la gente que él menciona en su escena.`;
+Si el lector se va a otro lugar, no lo sigas ni con la cámara ni con los sentidos: quédate con quien se quedó, en su sitio y en su vida, y no des voz a la gente que él menciona en su escena.
+Muestra la emoción en el cuerpo —un detalle concreto, un gesto que la traiciona— en vez de nombrarla; y si el personaje oculta algo, que se le note sin que lo diga.`;
 
 // Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
 // la cola completa (dirección + voz) nunca debe pasarlo, porque el
@@ -2276,7 +2286,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // lírico que resume la escena y la cierra como epílogo.
     const tailParts = [];
     if (guard) tailParts.push(guard.tail || secondaryTurnInstruction(guard.sc));
-    if (presence) tailParts.push(departureTurnInstruction());
+    if (presence) tailParts.push(departureTurnInstruction(guard?.sc?.name));
     const data = await callAi({
       extraInstruction,
       // La cola del turno: la instrucción de turno del secundario, o
@@ -2338,7 +2348,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       // antes que un error. Silencioso, sin UI.
       if (presenceFailures(text).length) {
         const failedAttempt = text;
-        const tailPartsP = [presenceCorrectionInstruction()];
+        const tailPartsP = [presenceCorrectionInstruction(guard?.sc?.name)];
         if (guard) tailPartsP.push(guard.tail || secondaryTurnInstruction(guard.sc));
         const textP = await regenCallAi({
           extraInstruction,
@@ -2411,7 +2421,7 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         const failedAttempt = text;
         const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt)];
         if (guard) tailPartsT.push(guard.tail || secondaryTurnInstruction(guard.sc));
-        if (presence) tailPartsT.push(departureTurnInstruction());
+        if (presence) tailPartsT.push(departureTurnInstruction(guard?.sc?.name));
         const textT = await regenCallAi({
           extraInstruction,
           tailInstruction: withVoiceTail(tailPartsT.join('\n\n')),
@@ -3808,16 +3818,22 @@ function secondaryFocusSendInstruction(sc, userText) {
 //     a mi casa»), «estoy en mi departamento», o bajarse de su
 //     vehículo («bajo de mi Harley/moto/coche») combinado con una
 //     mención a su lugar propio en el mismo mensaje.
+//  E) Cambio de escena al MUNDO DEL LECTOR sin verbo de salida:
+//     «entro a la sala de juntas…», «llego a la oficina», «estoy en
+//     la oficina, en plena junta», «me voy a trabajar», «me despido
+//     de Elena y manejo…». Grupo añadido 2026-12-20: el mensaje real
+//     de Abimael («[entro a la sala de juntas y el gerente…]»)
+//     no traía ningún patrón A–D, así que ese turno corrió SIN
+//     instrucción de separación y SIN guardián de presencia, y Elena
+//     acabó «escuchando el murmullo de la oficina» desde su pasillo.
+//     Antes «llego a la oficina» se trataba como traslado neutro;
+//     la evidencia en vivo demostró que es separación igual.
 // VETO de compañía (manda sobre todo lo anterior): si el lector se
 // mueve CON la principal no hay separación — «salimos», «nos
 // vamos», «vamos a…», «la llevo», «llevo a Rosa», «salgo con Rosa»,
-// «viene conmigo», «Rosa me acompaña» —. Y una coincidencia negada
-// («no me voy») tampoco cuenta.
-// Comportamiento definido para el caso ambiguo: «llego a la
-// oficina» NO dispara — la oficina a secas no es el lugar propio
-// del lector («mi oficina» sí lo sería) ni el de la principal; es
-// un traslado neutro y para ese caso manda solo la regla permanente
-// de continuidad, sin cola ni guardián.
+// «entro a la oficina con Rosa», «viene conmigo», «Rosa me
+// acompaña» —. Y una coincidencia negada («no me voy») tampoco
+// cuenta.
 function departureMatch(t, re) {
   // Busca una coincidencia de `re` en el texto plegado que NO esté
   // negada: si justo antes de la coincidencia hay un «no », esa
@@ -3825,8 +3841,11 @@ function departureMatch(t, re) {
   const g = new RegExp(re.source, re.flags.includes('g') ? re.flags : re.flags + 'g');
   let m;
   while ((m = g.exec(t)) !== null) {
-    const before = t.slice(Math.max(0, m.index - 5), m.index);
-    if (/\bno\s+$/.test(before)) continue;
+    // Ventana más ancha que «no »: algunos patrones empiezan en el
+    // verbo («voy a la oficina») y la negación va dos palabras
+    // antes («no me voy a la oficina»).
+    const before = t.slice(Math.max(0, m.index - 14), m.index);
+    if (/\bno\s+(me\s+|se\s+|nos\s+)?$/.test(before)) continue;
     return true;
   }
   return false;
@@ -3843,7 +3862,7 @@ function detectDeparture(text) {
     /\b(salimos|nos vamos|nos marchamos|vamos a)\b/u,
     /\b(la|lo) llevo\b/u,
     new RegExp(`\\bllevo a ${escMain}\\b`, 'u'),
-    new RegExp(`\\b(salgo|salimos|voy|vamos|fui|ando|camino|paseo) con ${escMain}\\b`, 'u'),
+    new RegExp(`\\b(salgo|salimos|voy|vamos|fui|ando|camino|paseo|entro|entramos|llego|llegamos)\\b[^.!?\\n]{0,40}\\bcon ${escMain}\\b`, 'u'),
     new RegExp(`\\bjunto a ${escMain}\\b`, 'u'),
     /\bviene conmigo\b/u,
     new RegExp(`\\b${escMain} me acompana\\b`, 'u')
@@ -3874,7 +3893,15 @@ function detectDeparture(text) {
     // D) Destino PROPIO del lector.
     new RegExp(`\\b(voy|me voy|me dirijo|dirijo|regreso|vuelvo|llego|entro|corro|subo|camino|me traslado)\\b[^.!?\\n]{0,50}?a mi ${PLACE}\\b`, 'u'),
     new RegExp(`\\b(direccion|rumbo) a mi ${PLACE}\\b`, 'u'),
-    new RegExp(`\\bestoy en mi ${PLACE}\\b`, 'u')
+    new RegExp(`\\bestoy en mi ${PLACE}\\b`, 'u'),
+    // E) Cambio de escena al mundo del lector (su trabajo) o
+    // despedida de la principal, aunque no haya verbo de salida.
+    new RegExp(`\\bme despido de ${escMain}\\b`, 'u'),
+    /\bme despido\b[^.!?\n]{0,40}\b(me voy|salgo|manejo|voy|regreso)\b/u,
+    /\bme voy a (trabajar|la oficina|mi trabajo|mi oficina|la empresa)\b/u,
+    /\b(entro|entrando|llego|llegando|estoy|ya estoy|me siento) (a|en) (la|mi|el) (oficina|sala de juntas|junta|trabajo|empresa)\b/u,
+    /\b(voy|manejo|regreso|vuelvo) (camino )?a (mi|la) (oficina|trabajo|empresa)\b/u,
+    /\b(direccion|rumbo) a (mi|la) (oficina|trabajo|empresa)\b/u
   ];
   if (positives.some(re => departureMatch(t, re))) return true;
   // Bajarse de su vehículo solo cuenta combinado con su lugar
@@ -3885,47 +3912,57 @@ function detectDeparture(text) {
   return false;
 }
 
-// La orden de cola para un turno de separación: la principal se
-// queda donde estaba y la escena nueva es del lector (y de quien
-// esté en el destino), no de ella.
-function departureTurnInstruction() {
+// La orden de cola para un turno de separación. DOCTRINA
+// RECONCILIADA 2026-12-20: la versión anterior ordenaba «la escena
+// sigue en el lugar nuevo del lector: narra su llegada», lo
+// contrario de la regla permanente nueva (si el lector se va a su
+// mundo, no narres su escena ni des voz a su gente; quédate con
+// quien se quedó) y de la cola de voz. Con dos doctrinas opuestas
+// —y la vieja en la posición de máxima recencia— el modelo
+// fusionaba las escenas: Elena en su pasillo «escuchando» la junta.
+// Ahora hay una sola doctrina, con un único matiz: si en el
+// destino espera un secundario con quien el lector interactúa
+// (destinationName), la escena es con ESE personaje; si no, la
+// respuesta se queda con la principal en su sitio y en su vida.
+function departureTurnInstruction(destinationName) {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
-  return `INSTRUCCIÓN DE TURNO — SEPARACIÓN (continuidad física): en su último mensaje, el lector se separa de ${mainName}: se va del lugar donde estaba con ${mainName} y se traslada a otro lugar SIN ${mainName}. En ESTA respuesta:
+  const destino = destinationName
+    ? `- En el destino está ${destinationName}, con quien el lector interactúa: la escena es con ${destinationName} allí, sin poblarla con ${mainName}.`
+    : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él — y ${mainName} HABLA o actúa, no se queda de antena muda pensando en el lector. Si hace falta saltar el tiempo, un corte neutro ([Dos horas después]) y la historia se reanuda cuando vuelvan a compartir escena.
+- NO narres la escena del lector en su mundo (su llegada, lo que hace, mira o siente allí) y NI DES VOZ a la gente que él menciona en ella (su gerente, su asistente, un cliente): son escenografía de SU escena, no elenco.`;
+  return `INSTRUCCIÓN DE TURNO — SEPARACIÓN (continuidad física y de percepción): en su último mensaje, el lector se separa de ${mainName}: se va del lugar donde estaba con ${mainName} y se traslada a otro lugar SIN ${mainName}. En ESTA respuesta:
 - ${mainName} se queda donde estaba. NO aparece físicamente en el lugar nuevo del lector: no lo observa desde la entrada, no lo espera junto a la puerta, no se coloca a su lado y no le habla en persona. Que aparezca allí es un error de continuidad: nadie se teletransporta.
-- La escena sigue en el lugar nuevo del lector, con quien esté allí según la historia (por ejemplo, el personaje que lo esperaba en el destino) o con el lector solo: narra su llegada y lo que encuentra, sin poblar el destino con ${mainName}.
-- ${mainName} solo podría intervenir por teléfono o mensaje SI el lector se comunica con ${mainName} en este mismo mensaje, y entonces únicamente con su voz por ese canal: [Te llega un mensaje de ${mainName}] y su texto entre asteriscos, nunca en persona.`;
+- ${mainName} tampoco PERCIBE el lugar nuevo: nada de escuchar su ascensor, su oficina o las voces de su junta desde donde se quedó. Si no está en el lugar, ese lugar no existe para sus sentidos.
+${destino}
+- ${mainName} solo podría intervenir por teléfono o mensaje SI el lector se comunica con ${mainName} en este mismo mensaje, y entonces únicamente con su voz por ese canal: [${mainName} (sms)]: *su mensaje*, nunca en persona.`;
 }
 
 // ---------- Guardián de presencia imposible ----------
 // Revisa la respuesta de un turno de separación: si sitúa al
-// personaje principal FÍSICAMENTE presente en la escena nueva del
-// lector, devuelve ['presencia']; si no, []. Heurísticas
-// deliberadamente conservadoras, frase a frase, sobre el texto
-// plegado y ya LIMPIO de canales: primero se borran los tramos
-// entre asteriscos (pensamientos y mensajes de celular: ahí el
-// principal puede ser mencionado o incluso «hablar» por teléfono
-// sin estar presente) y las acotaciones de canal ([Te llega un
-// mensaje de …]). Después, una frase solo incumple si trae el
-// nombre del principal JUNTO a una señal de co-presencia:
-//  - un verbo físico de presencia en persona (observa, mira,
-//    espera, aguarda, se cruza, se acerca, se asoma, se detiene,
-//    levanta…), o
+// personaje principal en la escena nueva del lector o percibiendo
+// esa escena a distancia, devuelve ['presencia'] o ['percepcion'];
+// si no, []. Heurísticas deliberadamente conservadoras, frase a
+// frase, sobre el texto plegado y ya LIMPIO de canales: primero se
+// borran los tramos entre asteriscos (pensamientos y mensajes de
+// celular) y las acotaciones de canal ([Te llega un mensaje de
+// …]). Una frase solo incumple si trae el nombre del principal
+// JUNTO a una señal inequívoca de fusión de escenas:
+//  - PERCEPCIÓN a distancia: escucha/oye/percibe la oficina, la
+//    sala de juntas, el ascensor o las voces del mundo del lector
+//    desde donde se quedó («Elena permanece en el pasillo,
+//    escuchando el murmullo de la oficina», captura real), o
 //  - una frase de lugar del destino del lector (desde la entrada,
-//    al lado de la puerta, bajo el toldo, en el garaje…), o
-//  - diálogo hablado en persona (verbo de habla + comillas, o
-//    «Nombre: "…"») en una frase SIN palabras de canal (mensaje,
-//    teléfono, llamada…): si las trae, su voz viene por un canal y
-//    no es presencia.
-// EXENCIONES (no disparan): la mera mención («piensas en Rosa» no
-// trae ninguna señal); que solo aparezca dentro de un mensaje o
-// pensamiento (borrado en la limpieza); y la LLEGADA NARRADA: si la
-// frase lo trae viajando («Rosa llega…», «…entra…», «toca el
-// timbre»), la narración lo movió legítimamente y no hay
-// teletransporte. Nota deliberada: «sonríe» NO está entre los
-// verbos — en narración en tercera persona quien sonríe la mitad de
-// las veces es el propio lector («piensas en Rosa y sonríes»), y su
-// sujeto es ambiguo; los teletransportes reales quedan cazados por
-// observa/mira/espera, las frases de lugar y el diálogo en persona.
+//    junto a tu puerta, bajo el toldo, en el garaje…).
+// DOCTRINA 2026-12-20: con la separación reconciliada, la respuesta
+// CORRECTA se queda con la principal en su sitio, hablando y
+// actuando. Por eso salieron de este guardián los verbos físicos
+// sueltos (mira, espera, se acerca, levanta…) y el diálogo en
+// persona: «Elena se queda en el pasillo mirando su puerta» y que
+// hable en su escena es lo que se quiere, no un teletransporte.
+// EXENCIONES (no disparan): la mera mención; que solo aparezca
+// dentro de un mensaje o pensamiento (borrado en la limpieza); y
+// la LLEGADA NARRADA («Rosa llega…», «toca el timbre»): la
+// narración lo movió legítimamente.
 function presenceFailures(text) {
   const failures = [];
   const main = state.currentCharacter ? foldForMatch((state.currentCharacter.name || '').trim()) : '';
@@ -3936,35 +3973,45 @@ function presenceFailures(text) {
     .replace(/\*[^*\n]*\*/g, ' ')
     .replace(/\[(te llega|recibes)[^\]\n]*\]/g, ' ');
   if (!nameRe.test(reply)) return failures;
-  const physical = '(observa|observando|mira|mirando|espera|esperando|esperandote|aguarda|se cruza|cruza|se acerca|acerca|se asoma|asoma|se detiene|detiene|levanta|levantando)';
-  const speech = '(dice|habla|responde|contesta|pregunta|murmura|susurra|grita|exclama)';
-  const places = '(desde la entrada|desde la puerta|al lado de la puerta|junto a la puerta|en la entrada del edificio|bajo el toldo|en el garaje|en el pasillo|en el rellano|frente a la puerta|frente a tu puerta|junto a tu puerta|al lado de tu puerta)';
-  const verbFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?\\b${physical}\\b`, 'u');
-  const speechFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?\\b${speech}\\b`, 'u');
+  // «en el pasillo / en el rellano» SALIERON de esta lista
+  // (2026-12-20): quedarse en su pasillo es justo lo correcto en un
+  // turno de separación, y marcarlo empujaba a la principal fuera
+  // de su sitio. Lo que delata la fusión de escenas es la
+  // PERCEPCIÓN a distancia (abajo), no su ubicación legítima.
+  const places = '(desde la entrada|desde la puerta|al lado de la puerta|junto a la puerta|en la entrada del edificio|bajo el toldo|en el garaje|frente a la puerta|frente a tu puerta|junto a tu puerta|al lado de tu puerta)';
   const placeFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?${places}`, 'u');
   const placeBack = new RegExp(`${places}(?:[^.!?\\n]){0,30}?${escMain}`, 'u');
-  const colonQuote = new RegExp(`${escMain}:\\s*["“]`, 'u');
+  // PERCEPCIÓN A DISTANCIA: la principal, desde donde se quedó,
+  // escucha/oye/percibe el mundo del lector (su oficina, la sala
+  // de juntas, el ascensor de su edificio, las voces de la
+  // reunión). El caso real: «Elena permanece en el pasillo,
+  // escuchando el murmullo de la oficina».
+  const perceptionFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,80}?\\b(escucha|escuchando|oye|oyendo|percibe|percibiendo)\\b(?:[^.!?\\n]){0,60}?\\b(oficina|sala de juntas|junta|ascensor|murmullo|voces|conversacion|reunion)\\b`, 'u');
   const arrivalRe = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?\\b(llega|llegando|entra|entrando|acaba de llegar|toca la puerta|toca el timbre)\\b`, 'u');
-  const channelWords = /\b(mensaje|whatsapp|sms|telefono|celular|movil|llamada)\b/;
   const sentences = reply.split(/(?<=[.!?…])\s+|\n+/);
   for (const s of sentences) {
     if (!nameRe.test(s)) continue;
     if (arrivalRe.test(s)) continue; // llegada narrada: lo trajeron viajando
-    if (verbFwd.test(s) || placeFwd.test(s) || placeBack.test(s)) { failures.push('presencia'); break; }
-    if ((speechFwd.test(s) || colonQuote.test(s)) && !channelWords.test(s)) { failures.push('presencia'); break; }
+    if (perceptionFwd.test(s)) { failures.push('percepcion'); break; }
+    if (placeFwd.test(s) || placeBack.test(s)) { failures.push('presencia'); break; }
   }
   return failures;
 }
 
 // La corrección que viaja como cola en la regeneración del guardián
 // de presencia: nombra el error (el principal apareció físicamente
-// donde no puede estar) y restablece la continuidad.
-function presenceCorrectionInstruction() {
+// donde no puede estar, o percibió a distancia el mundo del
+// lector) y restablece la continuidad con la doctrina reconciliada
+// (ver departureTurnInstruction).
+function presenceCorrectionInstruction(destinationName) {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
-  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO: pusiste a ${mainName} físicamente presente en el lugar nuevo del lector (lo observa desde la entrada, lo espera junto a la puerta o le habla en persona), pero ${mainName} se quedó donde estaba: el lector se fue SIN ${mainName} y ${mainName} NO viajó con él, así que no puede estar en el destino. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
-- ${mainName} NO aparece físicamente en esta respuesta: no está en el lugar nuevo del lector, no lo observa, no lo espera, no se coloca junto a su puerta y no le habla en persona.
-- La escena sigue en el lugar nuevo del lector, con quien esté allí según la historia (por ejemplo, el personaje que lo esperaba en el destino) o con el lector solo: narra su llegada y lo que encuentra.
-- ${mainName} solo podría intervenir por teléfono o mensaje si el lector se comunica con ${mainName} en su mensaje, y únicamente por ese canal: [Te llega un mensaje de ${mainName}] y su texto entre asteriscos, nunca en persona.
+  const destino = destinationName
+    ? `- La escena es con ${destinationName} en el destino, sin poblarla con ${mainName}.`
+    : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él, hablando o actuando — no de antena muda. NO narres la escena del lector en su mundo ni des voz a la gente que él menciona en ella (su gerente, su asistente, un cliente).`;
+  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO: pusiste a ${mainName} en el lugar nuevo del lector o percibiendo ese lugar a distancia (lo observa desde la entrada, lo espera junto a la puerta, le habla en persona, o escucha su oficina / su junta / su ascensor desde donde se quedó), pero ${mainName} se quedó donde estaba: el lector se fue SIN ${mainName} y ${mainName} NO viajó con él, así que no puede estar en el destino ni oírlo. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
+- ${mainName} NO está en el lugar nuevo del lector, no lo observa, no lo espera, no se coloca junto a su puerta, no le habla en persona y no percibe nada de ese lugar.
+${destino}
+- ${mainName} solo podría intervenir por teléfono o mensaje si el lector se comunica con ${mainName} en su mensaje, y únicamente por ese canal: [${mainName} (sms)]: *su mensaje*, nunca en persona.
 - Mantén el formato de escritura y la brevedad habituales.`;
 }
 
@@ -4003,7 +4050,7 @@ async function onSend() {
   const focusInstruction = focus ? secondaryFocusSendInstruction(focus.sc, text) : '';
   const extraInstruction = [
     addressed ? secondaryTurnInstruction(addressed) : '',
-    departure ? departureTurnInstruction() : '',
+    departure ? departureTurnInstruction(addressed?.name) : '',
     focusInstruction
   ].filter(Boolean).join('\n\n');
   await generateReply({
@@ -4040,7 +4087,7 @@ async function onRedo() {
   const focusInstruction = focus ? secondaryFocusSendInstruction(focus.sc, lastUser.content) : '';
   const extraInstruction = [
     addressed ? secondaryTurnInstruction(addressed) : '',
-    departure ? departureTurnInstruction() : '',
+    departure ? departureTurnInstruction(addressed?.name) : '',
     focusInstruction
   ].filter(Boolean).join('\n\n');
   await generateReply({
