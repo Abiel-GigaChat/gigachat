@@ -363,8 +363,8 @@ export default async function handler(req, res) {
       const daily = isDailyLimit(r);
       res.status(429).json({
         error: daily
-          ? '⏳ Hay mucha gente usando GigaChat y la IA llegó a su límite gratuito de hoy. Tu chat queda guardado: vuelve a intentarlo más tarde.'
-          : '⏳ Hay mucha gente usando GigaChat en este momento y la IA llegó a su límite temporal. Espera unos minutos e inténtalo de nuevo: tu chat queda guardado.'
+          ? '⏳ La IA gratuita llegó a su límite de hoy. Tu chat queda guardado: vuelve a intentarlo más tarde.'
+          : '⏳ La IA gratuita llegó a su límite temporal. Espera unos minutos e inténtalo de nuevo: tu chat queda guardado.'
       });
       return;
     }
