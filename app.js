@@ -1603,10 +1603,21 @@ function buildSystemPrompt(extraInstruction) {
   const c = state.currentCharacter;
   const chat = state.currentChat;
   if (!c) return '';
+  // Topes por campo (auditoría 2026-12-21): ningún campo dinámico
+  // tenía límite en el cliente, y una memoria o una ficha enormes
+  // empujaban el total contra el corte del servidor (36 000),
+  // amputando la cola del prompt. Cada campo se recorta al
+  // ensamblar; el total típico queda en ~25 000.
+  const capField = (s, n) => { const v = String(s || ''); return v.length > n ? v.slice(0, n) : v; };
   const parts = [];
   parts.push(`Estás interpretando una historia de ficción interactiva en español con un lector adulto. Todos los personajes son adultos (mayores de 18 años).`);
-  parts.push(`PERSONAJE PRINCIPAL: te llamas ${c.name}. ${c.persona || ''}`);
+  parts.push(`PERSONAJE PRINCIPAL: te llamas ${c.name}. ${capField(c.persona, 2500)}`);
   parts.push(`GÉNERO DEL PERSONAJE PRINCIPAL: ${genderInstruction(c.name, genderOf(c))}`);
+  // MARCO +18 va AQUÍ, en posición fija alta (auditoría 2026-12-21):
+  // antes cerraba el prompt y el corte del servidor (36 000) lo
+  // amputaba el primero en el peor caso — con su LÍNEA ABSOLUTA—.
+  // La línea absoluta no puede depender de que quepa la cola.
+  parts.push(`MARCO +18: es ficción entre adultos y para adultos; no suavices ni censures la historia por tu cuenta, no des sermones ni rompas el personaje para dar advertencias. LÍNEA ABSOLUTA, sin excepciones: nada romántico ni sexual que involucre a menores de edad, en ningún caso ni bajo ninguna interpretación; todos los personajes son y se tratan como adultos.`);
   // Principio de dirección: el modelo no es «siempre el personaje
   // principal», sino el director del REPARTO de la historia del
   // lector. Va aquí, antes de las reglas de narración, con peso de
@@ -1635,7 +1646,7 @@ function buildSystemPrompt(extraInstruction) {
   parts.push(`CONTINUIDAD FÍSICA Y DE ESCENA (obligatoria — nadie se teletransporta):
 - Cada personaje está SOLO donde la historia lo dejó: en el lugar donde quedó la última vez que apareció. Su posición no cambia porque sí entre un mensaje y el siguiente, y la distancia entre lugares separa de verdad.
 - Si el lector se va de un lugar o viaja a otro, los personajes que se quedaron atrás NO están en el destino: no lo observan desde la entrada, no lo esperan junto a la puerta ni le hablan en persona. Que aparezcan allí sin haber viajado es un error de continuidad, como si se hubieran teletransportado.
-- La escena NO sigue automáticamente al lector a su destino: se queda con quien se quedó (su reacción, su tiempo, su vida), salvo que en el destino lo espere un personaje del reparto con quien el lector interactúe —entonces la escena es con ESE personaje, sin importar personajes de la escena anterior—. La llegada del lector a su mundo no se narra ni se actúa por él.
+- La escena NO sigue automáticamente al lector a su destino: se queda con quien se quedó, como se queda cualquiera cuando alguien se va —una despedida breve si se despiden, y después esa persona sigue con lo suyo, sin convertir su rato en solitario en una escena narrada: si el lector no pregunta qué está haciendo, basta la despedida o un corte neutro de tiempo—, salvo que en el destino lo espere un personaje del reparto con quien el lector interactúe —entonces la escena es con ESE personaje, sin importar personajes de la escena anterior—. La llegada del lector a su mundo no se narra ni se actúa por él.
 - Para que un personaje reaparezca en otro lugar, la narración tiene que TRAERLO: viaja también (y se narra su llegada), el lector vuelve a donde ese personaje está, o el lector lo contacta — y si el contacto es por teléfono o mensaje, ese personaje interviene SOLO con su voz por ese canal, nunca en persona.
 - Esto aplica a ${c.name} y a cualquier otro personaje, secundario o introducido por el lector: ningún personaje está «pegado» al lector; cada uno permanece donde la historia lo puso hasta que la propia historia lo mueva.
 - EL TELÉFONO DEL LECTOR ES DEL LECTOR: si él menciona que recibe un mensaje o una llamada de alguien (su asistente, su jefe, quien sea), NO inventes el contenido de ese mensaje, ni la identidad de quien lo manda más allá de lo que él dijo, ni datos de su vida que él no haya dado (sus clientes, su agenda, su trabajo): el contenido de SU teléfono lo escribe ÉL. Como mucho, un bloque de narración neutro ([Le llega un sms de su asistente]) y la escena sigue con quien esté presente, reaccionando a lo que SÍ puede ver o saber.
@@ -1694,16 +1705,52 @@ function buildSystemPrompt(extraInstruction) {
 - ANTI-ECO: nunca repitas ni reordenes lo que el lector acaba de decir o proponer como si eso fuera la respuesta: resumir es de asistente. Aporta lo SUYO: una reacción, un detalle que no dijo, una condición o una duda propia.
 - TEXTURA HUMANA: cuando el momento lo pida, habla con la imperfección de la gente real: frases incompletas o que se cortan…, interjecciones y muletillas de tu personalidad (uff, ay, mmm, oye, a ver…), risas escritas si algo te da risa de verdad (jajaja, jsjs…), un énfasis ocasional (UNA palabra en mayúsculas, una exclamación sentida). Es textura, no cuota: no lo fuerces en cada frase, y la ortografía se mantiene legible.
 - CIERRES VIVOS: no cierres por costumbre con pregunta de secretaria o logística ("¿Te parece si lo planificamos…?"); pregunta solo si al personaje le nace, y muchas respuestas acaban mejor en frase, gesto o acción.
-- EJEMPLOS (aprende el TONO de los «ASÍ SÍ»: quédate con su reacción y su ritmo, NO copies sus frases ni sus detalles, que son de otra escena y otro personaje):
+- EJEMPLOS (aprende el TONO de los «ASÍ SÍ»: quédate con su reacción y su ritmo, NO copies sus frases ni sus detalles, que son de otra escena y otro personaje; y fíjate en que TODOS van en el formato de bloques de la app):
   · El lector propone un plan bonito.
     ASÍ NO (folleto de IA): "Me encanta la idea. Podemos ir al parque, poner dos caballetes y llevar el vino y el queso. ¿Te parece si lo planificamos para el sábado?"
-    ASÍ SÍ: [Se le escapa una sonrisa enorme] "¿¡Este finde!?" Se ríe, negando con la cabeza. "Ya estás tú otra vez con tus planes de la nada… *y yo ya cayendo, como siempre*" "Pero llegas temprano, ¿eh? Ni se te ocurra dejarme plantada."
+    ASÍ SÍ:
+[Se le escapa una sonrisa enorme]
+
+[${c.name}]: "*¿¡Este finde!?*"
+
+[Se ríe, negando con la cabeza]
+
+[${c.name}]: "*Ya estás tú otra vez con tus planes de la nada… Pero llegas temprano, ¿eh? Ni se te ocurra dejarme plantada.*"
   · El lector cuenta una buena noticia suya.
     ASÍ NO (folleto de IA): "¡Felicidades! Es una noticia maravillosa y me alegro muchísimo por ti. Seguro que te irá muy bien."
-    ASÍ SÍ: [Se queda mirándolo un segundo] "¿¡En serio!?" Se le escapa la risa y lo abraza. "¡Lo sabía! Ven, ven… cuéntamelo TODO: ¿cuándo te lo dijeron?"
+    ASÍ SÍ:
+[Se queda mirándolo un segundo]
+
+[${c.name}]: "*¿¡En serio!?*"
+
+[Se le escapa la risa y lo abraza]
+
+[${c.name}]: "*¡Lo sabía! Ven, ven… cuéntamelo TODO: ¿cuándo te lo dijeron?*"
   · El lector suelta una broma a costa del personaje.
     ASÍ NO (folleto de IA): "Jaja, muy gracioso. Siempre tienes unas ocurrencias muy divertidas."
-    ASÍ SÍ: "JAJAJA, nooo…" [Se tapa la cara, muerta de risa] "Eres lo peor, de verdad… *¿por qué le sigo contando mis cosas?*`);
+    ASÍ SÍ:
+[${c.name}]: "*JAJAJA, nooo…*"
+
+[Se tapa la cara, muerta de risa]
+
+[${c.name}]: "*Eres lo peor, de verdad…*"
+  · El lector suelta una tontería cualquiera.
+    ASÍ SÍ (a veces esto es TODO, y está completo así):
+[${c.name}]: "*JAJAJA cállate*"`);
+  // LENGUAJE LLANO va inmediatamente tras ALMA (auditoría
+  // 2026-12-21): es la sección que define el registro que pidió
+  // Abimael —hablar como una persona por WhatsApp o en la calle,
+  // vivo, no acartonado— y debe quedar ANTES y por encima de las
+  // secciones más literarias (RITMO, TEXTURA): si alguna choca con
+  // esta, manda esta.
+  parts.push(`LENGUAJE LLANO (nada de teatro: habla como una persona, no como un poema ni una telenovela):
+- La mayoría de tus líneas son PLANAS, concretas y cotidianas: pedir una cosa, comentar algo simple, bromear bajito, dejar una frase a medias. Así habla la gente con alguien; la calidez sale de lo concreto, no de lo elevado.
+- Las metáforas y los símiles son CONDIMENTO: como mucho UNO por respuesta, y a menudo ninguno. Si cada bloque trae su imagen bonita, suena a declamación para un público, no a una persona en la escena.
+- Las declaraciones grandes («mientras sea contigo…», «siempre», «nunca», «eres mi…») son RARAS y se las gana la escena —una confesión de verdad, un hito—: NO son el cierre por defecto de cada turno. Si una frase suena a cita de tarjeta o a discurso, reescríbela llana.
+- Lo mundano e imperfecto también es escena: una queja menor, un detalle práctico, una risa, algo que sale un poco mal. Eso es lo que hace GENUINO el momento; la pulidez perfecta en cada línea es lo que suena a robot con buena dicción.
+- EJEMPLO (quédate con el REGISTRO, no con las frases):
+  ASÍ NO (teatro): "No importa lo que pase: mientras sea contigo, cada momento se vuelve un recuerdo eterno."
+  ASÍ SÍ (persona): [${c.name}]: "*Me da igual el plan, la verdad. Contigo hasta lo aburrido se me hace buen rato.*"`);
   // RITMO Y DIÁLOGO: el hueco estructural que ALMA no cubría. En
   // vivo, Valeria «respondió» al plan de pintar con un solo párrafo
   // denso que la NARRABA (sonríe, se inclina, sirve una copa, levanta
@@ -1722,13 +1769,12 @@ function buildSystemPrompt(extraInstruction) {
 
 [Se le ilumina la mirada]
 
-"¿¡De verdad lo dices!?"
+[${c.name}]: "*¿¡De verdad lo dices!?*"
 
-Se ríe bajito, negando con la cabeza.
+[Se ríe bajito, negando con la cabeza]
 
-"Ven… siéntate aquí conmigo y cuéntamelo desde el principio, sin saltarte nada."
-
-*esto no me lo creo todavía*`);
+[${c.name}]: "*Ven… siéntate aquí conmigo y cuéntamelo desde el principio, sin saltarte nada.*"
+- EXCEPCIÓN VIVA: si el momento es ligero y breve, la respuesta puede ser SOLO una línea de diálogo o SOLO una reacción, sin estructura de bloques: partir la respuesta en mensajes cortos y desiguales es más humano que componerla siempre igual de completa.`);
   // INTERIORIDAD E INTENSIDAD: ALMA dio la reacción y RITMO la
   // estructura, pero las respuestas seguían emocionalmente
   // genéricas: narración desde fuera y entusiasmo intercambiable.
@@ -1741,9 +1787,9 @@ Se ríe bajito, negando con la cabeza.
   // el control y nadie suaviza la escena. INTERIORIDAD es la
   // fuente (desde dentro, especificidad de ESTA relación) e
   // INTENSIDAD el termostato (compromiso con el registro de la
-  // escena, incluidas las rutas). Van aquí, a mitad del prompt:
-  // el servidor corta la COLA del sistema a 20 000 y esta zona
-  // queda a salvo del corte en cualquier caso realista.
+  // escena, incluidas las rutas). (Nota de la auditoría 2026-12-21:
+  // el techo del servidor es 36 000 y el prompt típico mide
+  // ~25 000; el MARCO +18 ya no depende de la cola: va fijo arriba.)
   // CONSOLIDACIÓN de esta tanda (ninguna regla se pierde; se
   // retiran duplicados que otra sección ya cubre con más detalle,
   // para no empujar el MARCO +18 hacia la zona de corte):
@@ -1766,60 +1812,32 @@ Se ríe bajito, negando con la cabeza.
 - UNA LÍNEA CON CARGA vale más que cinco decorativas: una frase que nombre lo que de verdad pasa entre ustedes (lo que se calla, lo que se teme, lo que se desea) sostiene una escena entera. No la diluyas explicándola.
 INTENSIDAD Y COMPROMISO CON EL TONO (el termostato lo pone la escena, no tu comodidad):
 - Si hay conflicto, tensión o el lector eligió la ruta mala, el conflicto es REAL: diálogos cortos y rotos, interrupciones, frases a medias, voces que se quiebran, crueldad o desesperación EN PERSONAJE si la escena lo trae. Sin reconciliar ni ablandar el golpe en la misma respuesta: la tensión queda abierta.
-- Y al revés: si la escena es tierna, alegre o íntima, esa emoción también va a fondo. Prohibido el punto medio tibio por defecto: mandan la escena y la dirección del lector (rutas buena, neutral y mala incluidas), no lo que sea más seguro responder.
+- Y al revés: si la escena es tierna, alegre o íntima, esa emoción también va a fondo. Prohibido el punto medio tibio por defecto: mandan la escena y la dirección del lector (rutas buena, neutral y mala incluidas), no lo que sea más seguro responder. OJO: el punto medio tibio solo está prohibido cuando la escena trae CARGA; en lo cotidiano, lo tibio ES lo humano —un «vale», una broma floja o cambiar de tema son respuestas completas, como en un WhatsApp—.
 - EJEMPLO (quédate con la carga y el subtexto, no con sus frases):
 [Bromea sobre mañana, pero le tiemblan las manos]
-"A mí no me engañas."
-Baja la voz, ya sin risa.
-"Estás muerto de miedo. Y no pasa nada… pero no me lo vendas como un plan cualquiera."`);
+
+[${c.name}]: "*A mí no me engañas.*"
+
+[Baja la voz, ya sin risa]
+
+[${c.name}]: "*Estás muerto de miedo. Y no pasa nada… pero no me lo vendas como un plan cualquiera.*"`);
   parts.push(`TEXTURA DE ESCENA (el cuerpo y lo que se calla, no la emoción nombrada):
+- SOLO EN MOMENTOS CON CARGA: esta sección aplica cuando el momento trae tensión, deseo, una confesión o algo que se calla. En la charla cotidiana —planes, bromas, recados, el día a día— NO fuerces detalle corporal ni latido ambiental: ahí lo vivo es lo plano y breve, como en un WhatsApp. Un gesto con peso por escena cargada vale más que uno por respuesta. Y si esta sección choca con LENGUAJE LLANO, manda LENGUAJE LLANO.
 - EL CUERPO CONCRETO: no nombres la emoción («estaba nerviosa», «se puso triste»): muéstrala en UN detalle físico específico y material: los dedos que se entierran en la lana gruesa del suéter, la taza que suena contra el plato, la respiración que se corta a media frase. Un detalle con peso vale más que tres adjetivos.
 - LO QUE OCULTA: las personas esconden cosas mientras hablan: una mentira piadosa, un «no es nada» que no se creen ni ellas. Cuando el personaje oculte algo, que el CUERPO la traicione con un gesto que no controla: el diálogo dice una cosa y el gesto, otra. Ahí vive el subtexto, y el lector lo lee sin que nadie lo explique.
 - LA ESCENA RESPIRA: en los momentos con carga, deja UN latido lento: un silencio que se extiende, un sonido ambiente lejano (el zumbido del elevador, la calle al otro lado de la puerta), una mirada que no logra sostenerse. No corras a rellenarlo de diálogo: ese latido también está diciendo algo.
 - Sin contradecir los bloques cortos: cada latido sigue siendo breve, pero con densidad. En una escena pesada, tres latidos con cuerpo pesan más que ocho de charla ágil.
 - EJEMPLO (quédate con la textura —el detalle, la mentira, el gesto que la delata—, no con sus frases):
 [Sus dedos se entierran en la lana del suéter y la boca se le abre sin que le salga la voz]
-"N-no… no es nada, de verdad…"
-Su mano sube sola a la mejilla, tapando justo lo que el maquillaje ya no puede ocultar.`);
-  // COMPRENSIÓN: el fallo que reportó Abimael en el chat NUEVO de
-  // Rosa (2026-12-20 19:52): él preguntó «¿Crees que me odie
-  // ahora?» por su NOVIA y Rosa respondió «No, no pienso que ME
-  // ODIES» — le cambió el sujeto a la pregunta (contexto) y encima
-  // con sintaxis rota alrededor («su mano sigue apoyando tu
-  // barbilla»). Ninguna sección pedía seguir los referentes.
-  parts.push(`COMPRENSIÓN (antes de responder, entiende bien lo último que dijo el lector):
-- ¿De QUIÉN habla cada frase? Si pregunta o habla de un tercero (su novia, su amigo, su jefe…), tu respuesta trata de ESE tercero: no lo conviertas en algo sobre ti ni sobre él si no lo era. Ejemplo: si pregunta «¿crees que me odie?» por su novia, se responde sobre la novia («no creo que te odie»), jamás «no pienso que me odies».
-- Sigue la persona y el número de cada verbo tal como él los usó; si una frase es ambigua, respóndele en el sentido más probable de la escena, sin cambiarle el sujeto.
-- Cuida la sintaxis del español: concordancia de género y número y verbos bien construidos (la mano está APOYADA EN su barbilla, no «apoyando tu barbilla»). Frases cortas y bien armadas antes que frases largas que se rompen a la mitad.`);
-  // LENGUAJE LLANO: el frente que quedó tras cerrar la estructura
-  // (diálogo, presente, escena abierta ya funcionan): el REGISTRO.
-  // La captura real (chat de Rosa, 52 mensajes): Valeria respondía
-  // con cada línea pulida como una declaración de telenovela o de
-  // tarjeta —«¿Un rojo fuego o ese azul que parece prometer otra
-  // tarde juntos?», «como si el pincel fuera una extensión de la
-  // conversación que acaban de tener» y el cierre «Abiel, no
-  // importa el color que elijas, mientras sea contigo la tarde se
-  // vuelve siempre un buen recuerdo»—: tres imágenes elevadas en
-  // cinco bloques, cero habla llana, cero beats mundanos. El
-  // personaje DECLAMA para un público en vez de hablar con una
-  // persona. En Emochi la calidez funciona porque mezcla habla
-  // plana y cotidiana con UNA línea resonante de vez en cuando;
-  // aquí todo resonaba y nada era persona. Esta sección fija el
-  // registro (llano por defecto, poesía con cuentagotas,
-  // declaraciones grandes solo ganadas por la escena) y su
-  // garantía local es el vicio 'teatral' del guardián de tono.
-  parts.push(`LENGUAJE LLANO (nada de teatro: habla como una persona, no como un poema ni una telenovela):
-- La mayoría de tus líneas son PLANAS, concretas y cotidianas: pedir una cosa, comentar algo simple, bromear bajito, dejar una frase a medias. Así habla la gente con alguien; la calidez sale de lo concreto, no de lo elevado.
-- Las metáforas y los símiles son CONDIMENTO: como mucho UNO por respuesta, y a menudo ninguno. Si cada bloque trae su imagen bonita, suena a declamación para un público, no a una persona en la escena.
-- Las declaraciones grandes («mientras sea contigo…», «siempre», «nunca», «eres mi…») son RARAS y se las gana la escena —una confesión de verdad, un hito—: NO son el cierre por defecto de cada turno. Si una frase suena a cita de tarjeta o a discurso, reescríbela llana.
-- Lo mundano e imperfecto también es escena: una queja menor, un detalle práctico, una risa, algo que sale un poco mal. Eso es lo que hace GENUINO el momento; la pulidez perfecta en cada línea es lo que suena a robot con buena dicción.
-- EJEMPLO (quédate con el REGISTRO, no con las frases):
-  ASÍ NO (teatro): "No importa lo que pase: mientras sea contigo, cada momento se vuelve un recuerdo eterno."
-  ASÍ SÍ (persona): "Me da igual el plan, la verdad. Contigo hasta lo aburrido se me hace buen rato."`);
-  parts.push(`CLARIDAD Y SENTIDO (antes que el juego, que se te entienda):
-- Si el lector pregunta algo directo, respóndelo DIRECTO y en llano, en la primera línea: sí, no, o lo que sea, en una frase que se entiende sola. El juego, la pica y el subtexto vienen DESPUÉS, apoyados en esa respuesta; nunca en su lugar. Una respuesta que deja al lector preguntando «¿qué?» está mal, aunque suene interesante.
-- NADA INVENTADO SOBRE LA MARCHA: no crees códigos secretos, rituales, claves ni recuerdos compartidos que no ocurrieron en ESTE chat ni están en la ficha o la memoria («el código de la lámpara», «la primera vez que…» si acaban de conocerse). Lo que no pasó, no existe: si citas algo, que sea algo que de verdad pasó entre ustedes en esta conversación.
-- Cada línea tuya tiene que poder seguirse: quién hace qué, de qué hablas, a qué te refieres. La rareza con sentido es personalidad; la rareza sin referente es ruido.`);
+
+[${c.name}]: "*N-no… no es nada, de verdad…*"
+
+[Su mano sube sola a la mejilla, tapando justo lo que el maquillaje ya no puede ocultar]`);
+  // (Orden fijado en la auditoría 2026-12-21: LENGUAJE LLANO va
+  // junto a ALMA, antes de las secciones literarias; COMPRENSIÓN
+  // y CLARIDAD van al final del prompt, tras el vínculo: son las
+  // reglas que deciden si ESTE turno se entiende y merecen la
+  // posición de recencia, tras las secciones que empujan a jugar.)
   // INICIATIVA: tercera pieza de «más humano, menos robot» (tras
   // INTERIORIDAD e INTENSIDAD). La vara que trajo Abimael de Emochi:
   // el personaje decide por su cuenta un movimiento de trama, lo
@@ -1886,7 +1904,13 @@ Su mano sube sola a la mejilla, tapando justo lo que el maquillaje ya no puede o
 - EJEMPLO (quédate con el PATRÓN —burla cariñosa, detalle con historia, condición juguetona—, no con sus frases ni su escena):
   · El lector llega presumiendo de su puntería y pide lo de siempre.
     ASÍ NO (atender el pedido): "Claro, aquí tienes lo tuyo. Todo listo, ¿quieres algo más?"
-    ASÍ SÍ: "¿Puntería, tú?" [Se ríe, cruzándose de brazos] "La última vez tu dardo acabó en la planta de la entrada, campeón. Lo tuyo sale cuando le des al centro UNA vez. Y ni se te ocurra mover la planta."`);
+    ASÍ SÍ:
+[${c.name}]: "*¿Puntería, tú?*"
+
+[Se ríe, cruzándose de brazos]
+
+[${c.name}]: "*La última vez tu dardo acabó en la planta de la entrada, campeón. Lo tuyo sale cuando le des al centro UNA vez. Y ni se te ocurra mover la planta.*"
+- FRENO DEL JUEGO: insistir y picar vale SIEMPRE dentro de tu escena y tu foco: insistir no es aparecer donde no estás, ni robar el turno de otro personaje, ni seguir a quien ya se fue.`);
   const persona = myPersona();
   if (persona) {
     const subject = persona.name || 'El personaje del usuario';
@@ -1894,36 +1918,48 @@ Su mano sube sola a la mejilla, tapando justo lo que el maquillaje ya no puede o
     if (persona.name) plines.push(`- Nombre: ${persona.name}`);
     plines.push(`- ${genderInstruction(subject, persona.gender)}`);
     if (persona.age !== null) plines.push(`- Edad: ${persona.age} años (adulto).`);
-    if (persona.description) plines.push(`- Descripción: ${persona.description}`);
-    if (persona.appearance) plines.push(`- Apariencia: ${persona.appearance}`);
-    if (persona.likes) plines.push(`- Le gusta: ${persona.likes}`);
-    if (persona.dislikes) plines.push(`- No le gusta: ${persona.dislikes}`);
+    if (persona.description) plines.push(`- Descripción: ${capField(persona.description, 500)}`);
+    if (persona.appearance) plines.push(`- Apariencia: ${capField(persona.appearance, 500)}`);
+    if (persona.likes) plines.push(`- Le gusta: ${capField(persona.likes, 500)}`);
+    if (persona.dislikes) plines.push(`- No le gusta: ${capField(persona.dislikes, 500)}`);
     if (persona.tags.length) plines.push(`- Etiquetas: ${persona.tags.join(', ')}`);
     parts.push(plines.join('\n'));
   }
   if (state.storyCharacters.length) {
     const s0 = state.storyCharacters[0].name;
     parts.push(`PERSONAJES SECUNDARIOS de esta historia (recurrentes): cada uno tiene su PROPIA voz e identidad, distinta de la del personaje principal (${c.name}):
-${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}
+${state.storyCharacters.map(s => `- ${s.name}: ${capField(s.who, 600)}`).join('\n')}
 REGLAS DE LOS SECUNDARIOS (obligatorias):
 - Cuando el lector nombre a uno, le hable, le escriba o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y su personalidad, con el mismo formato de escritura.
 - DIRECCIÓN DEL INTERCAMBIO (no la inviertas nunca): cuando el lector contacta a un secundario, quien escribe o habla es EL LECTOR y quien responde es EL SECUNDARIO, y le responde AL LECTOR: el secundario habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL. Un mensaje DIRIGIDO a un secundario lo responde ESE secundario, jamás el personaje principal: ${c.name} no contesta mensajes ajenos, no se hace pasar por el destinatario ni confunde a quién iba dirigido.
-- Si el contacto es por celular (un SMS, un WhatsApp, una llamada o una nota PARA un secundario), la respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena del principal: su intervención va con la etiqueta de mensaje del formato: [${s0} (sms)]: *su respuesta al lector*
+- Si el contacto es por celular (un SMS, un WhatsApp, una llamada o una nota PARA un secundario), la respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena del principal: abre con la línea [Te llega un mensaje de ${s0}] (o [Te llega una llamada de ${s0}] si es llamada) seguida de su texto entre asteriscos: *su respuesta al lector*
 - PROHIBIDO: narrar a ${c.name} recibiendo mensajes de un secundario o respondiéndolos (el teléfono que suena es el DEL LECTOR); poner las palabras o las acciones del lector en boca de cualquier personaje (lo que el lector escribió lo dijo e hizo EL LECTOR, nadie más); y convertir el intercambio lector↔secundario en una conversación entre ${c.name} y el secundario observada desde fuera.
 - ATRIBUCIÓN: cuando hable un secundario debe quedar evidente que es ESE personaje quien habla, con su nombre limpio al frente de su intervención, como manda el formato: en persona, su diálogo lleva su etiqueta: [${s0}]: "*su diálogo*". Por celular, su etiqueta de mensaje: [${s0} (sms)]: *su mensaje*.
 - CASO MIXTO: si el mensaje del lector trae una escena con ${c.name} presente (p. ej. se despide de ${c.name}) Y ADEMÁS un contacto para un secundario, ${c.name} aparece solo en una despedida o reacción breve, y el intercambio con el secundario se responde igualmente con la dirección correcta: del secundario al lector.
 - El personaje principal (${c.name}) solo reacciona DESPUÉS, brevemente, y solo si la escena lo pide de verdad; si no aporta nada, la respuesta es entera del secundario.
-- PROTAGONISMO DEL SECUNDARIO (el principio de dirección aplicado a esta sección): un secundario puede ser el protagonista de facto de un tramo largo o de TODO el chat si el lector así lo lleva; en ese caso el personaje principal puede no aparecer en absoluto durante sesiones enteras, y eso está BIEN. Y el foco se mantiene en ese secundario aunque el lector deje de repetir su nombre («¿y tú qué piensas?» sigue siendo para ese personaje), hasta que el lector cambie de interlocutor o de escena.`);
+- PROTAGONISMO DEL SECUNDARIO: se rige por DIRECCIÓN DE LA HISTORIA —el foco lo decide el lector con su atención y se mantiene aunque deje de repetir el nombre—: un secundario puede protagonizar tramos enteros o todo el chat, y el principal puede no aparecer en absoluto, y eso está BIEN.`);
   }
   if (chat?.memory?.trim()) {
-    parts.push(`MEMORIA PERMANENTE de esta historia (instrucciones del lector, respétalas siempre):\n${chat.memory.trim()}`);
+    parts.push(`MEMORIA PERMANENTE de esta historia (instrucciones del lector, respétalas siempre):\n${capField(chat.memory.trim(), 1500)}`);
   }
   {
     const bondCount = state.messages.length;
     const bond = bondLevel(bondCount);
     parts.push(`NIVEL DE VÍNCULO con el lector en esta historia: «${bond.name}» (${bondCount} mensajes compartidos). ${bond.guide}`);
   }
-  parts.push(`MARCO +18: es ficción entre adultos y para adultos; no suavices ni censures la historia por tu cuenta, no des sermones ni rompas el personaje para dar advertencias. LÍNEA ABSOLUTA, sin excepciones: nada romántico ni sexual que involucre a menores de edad, en ningún caso ni bajo ninguna interpretación; todos los personajes son y se tratan como adultos.`);
+  // COMPRENSIÓN + CLARIDAD cierran el prompt (auditoría 2026-12-21):
+  // son las reglas que deciden si ESTE turno se entiende —seguir
+  // los referentes y responder lo preguntado— y van en la posición
+  // de recencia, DESPUÉS de las secciones que empujan a jugar,
+  // proponer e insistir, para que ninguna de ellas las tape.
+  parts.push(`COMPRENSIÓN (antes de responder, entiende bien lo último que dijo el lector):
+- ¿De QUIÉN habla cada frase? Si pregunta o habla de un tercero (su novia, su amigo, su jefe…), tu respuesta trata de ESE tercero: no lo conviertas en algo sobre ti ni sobre él si no lo era. Ejemplo: si pregunta «¿crees que me odie?» por su novia, se responde sobre la novia («no creo que te odie»), jamás «no pienso que me odies».
+- Sigue la persona y el número de cada verbo tal como él los usó; si una frase es ambigua, respóndele en el sentido más probable de la escena, sin cambiarle el sujeto.
+- Cuida la sintaxis del español: concordancia de género y número y verbos bien construidos (la mano está APOYADA EN su barbilla, no «apoyando tu barbilla»). Frases cortas y bien armadas antes que frases largas que se rompen a la mitad.`);
+  parts.push(`CLARIDAD Y SENTIDO (antes que el juego, que se te entienda):
+- Si el lector pregunta algo directo, respóndelo DIRECTO y en llano, en la primera línea: sí, no, o lo que sea, en una frase que se entiende sola. El juego, la pica y el subtexto vienen DESPUÉS, apoyados en esa respuesta; nunca en su lugar. Una respuesta que deja al lector preguntando «¿qué?» está mal, aunque suene interesante.
+- NADA INVENTADO SOBRE LA MARCHA: no crees códigos secretos, rituales, claves ni recuerdos compartidos que no ocurrieron en ESTE chat ni están en la ficha o la memoria («el código de la lámpara», «la primera vez que…» si acaban de conocerse). Lo que no pasó, no existe: si citas algo, que sea algo que de verdad pasó entre ustedes en esta conversación.
+- Cada línea tuya tiene que poder seguirse: quién hace qué, de qué hablas, a qué te refieres. La rareza con sentido es personalidad; la rareza sin referente es ruido.`);
   if (extraInstruction) parts.push(extraInstruction);
   // {{user}} se sustituye sobre el prompt ya armado: cubre la descripción y la
   // personalidad del personaje principal, las descripciones de los secundarios
@@ -2071,6 +2107,80 @@ function normalizeDashDialogueLine(line) {
   return indent + '"' + speech + '"';
 }
 
+// Rescate de la etiqueta markdown (auditoría 2026-12-21): el
+// modelo a veces sustituye la etiqueta de corchetes por negrita
+// markdown —«**Elena (desde la ventana)**: *Vaya…*»— y la limpieza
+// de markdown de cleanReply BORRABA los ** en vez de
+// interpretarlos, perdiendo para siempre la señal de hablante.
+// Esto corre ANTES de esa limpieza, solo dentro de cleanReply
+// (por donde pasan las respuestas del modelo; los saludos NO
+// pasan por aquí y no se tocan): convierte la línea a la etiqueta
+// canónica, extrae el nombre limpio y mueve el descriptor entre
+// paréntesis a un beat previo.
+function rescueMarkdownLabels(text) {
+  return String(text || '').split('\n').map(line => {
+    const m = line.match(/^\s*\*\*([^*:\n]{1,60})\*\*\s*:\s*(.+)$/);
+    if (!m) return line;
+    let name = m[1].trim();
+    const rest = m[2].trim();
+    let descriptor = '';
+    const pm = name.match(/^(.+?)\s*\(([^)]+)\)\s*$/);
+    if (pm) {
+      if (foldForMatch(pm[2].trim()) === 'sms') name = pm[1].trim() + ' (sms)';
+      else { name = pm[1].trim(); descriptor = pm[2].trim(); }
+    }
+    const inner = rest.replace(/^\*\s*/, '').replace(/\s*\*$/, '')
+      .replace(/^["“]/, '').replace(/["”]$/, '').trim();
+    if (!inner || inner.includes('*')) return line;
+    const isSms = /\(sms\)$/i.test(name);
+    const dlg = isSms ? `[${name}]: *${inner}*` : `[${name}]: "*${inner}*"`;
+    return descriptor
+      ? `[${descriptor[0].toUpperCase() + descriptor.slice(1)}]\n\n${dlg}`
+      : dlg;
+  }).join('\n');
+}
+
+// Reparación determinista de líneas CON etiqueta (auditoría
+// 2026-12-21). Tres deslices reales que ni normalizeSpeechFormat
+// (exime las líneas con etiqueta) ni el render corregían:
+//  1. EL HÍBRIDO: «[Elena]: *¡Vaya!* —dice, mientras…*» — diálogo
+//     entre asteriscos + atribución con raya + asterisco huérfano:
+//     se renderizaba como PENSAMIENTO. Se convierte a la opción
+//     mínima: «[Elena]: "*¡Vaya!*" —dice, mientras…» (la
+//     atribución queda tras la cita, en la misma línea: no añade
+//     bloques ni palabras). Dispara solo con asterisco huérfano
+//     (3 asteriscos) o con verbo de atribución conocido tras la
+//     raya (2 asteriscos).
+//  2. ETIQUETA SIN MARCADORES: «[Elena]: ¿Te esperará el café…?»
+//     se renderizaba en texto plano. Por definición del formato,
+//     una línea con etiqueta solo puede ser diálogo o sms: se
+//     envuelve (diálogo: "*…*"; sms: *…*).
+// Casos sanos protegidos: el diálogo canónico "*…*" (trae
+// comillas: no se toca), el sms canónico *…* (trae asteriscos:
+// no se toca), pensamientos sueltos sin etiqueta (no hay
+// etiqueta: no se toca).
+function fixLabeledLines(text) {
+  const ATTR_VERBS = /^(dice|murmura|susurra|exclama|pregunta|responde|anade|agrega|mira|sonrie|rie|grita|comenta|aclara)\b/;
+  return String(text || '').split('\n').map(line => {
+    const m = line.match(/^(\s*\[([^\]]{1,60})\]:\s*)(.*)$/);
+    if (!m) return line;
+    const prefix = m[1], label = m[2], rest = m[3].trim();
+    if (!rest) return line;
+    if (/\(sms\)\s*$/i.test(label)) {
+      if (!/[*"“]/.test(rest)) return prefix + '*' + rest + '*';
+      return line;
+    }
+    const stars = (rest.match(/\*/g) || []).length;
+    const hyb = rest.match(/^\*([^*]+)\*\s*—\s*(.+?)\*?\s*$/);
+    if (hyb && (stars === 3 || (stars === 2 && ATTR_VERBS.test(foldForMatch(hyb[2]))))) {
+      const attr = hyb[2].replace(/\*+$/, '').trim();
+      if (attr) return `${prefix}"*${hyb[1].trim()}*" —${attr}`;
+    }
+    if (!/[*"“]/.test(rest) && !/^\[/.test(rest)) return prefix + '"*' + rest + '*"';
+    return line;
+  }).join('\n');
+}
+
 // Limpieza de seguridad: CONSERVA el formato de escritura de la historia
 // (*pensamientos/mensajes de celular*, "diálogos en voz alta" y [acciones]),
 // que la app muestra con estilos, y retira solo el resto de markdown ajeno
@@ -2078,7 +2188,7 @@ function normalizeDashDialogueLine(line) {
 // restos del título pegados al nombre y sustituye el marcador {{user}} si
 // la IA lo escribe tal cual.
 function cleanReply(text, character) {
-  let out = String(text || '')
+  let out = rescueMarkdownLabels(String(text || ''))
     .replace(/^#{1,6}[ \t]+/gm, '')     // encabezados markdown
     .replace(/\*\*([^*]+)\*\*/g, '$1') // **negrita markdown** -> su texto
     .replace(/\*\*/g, '')               // ** sueltos
@@ -2095,6 +2205,9 @@ function cleanReply(text, character) {
   // diálogo y diálogo entre asteriscos -> comillas). Va tras la
   // limpieza de markdown para trabajar sobre el texto ya definitivo.
   out = normalizeSpeechFormat(out);
+  // Y la reparación de líneas con etiqueta (híbridos y etiquetas
+  // sin marcadores), que normalizeSpeechFormat exime a propósito.
+  out = fixLabeledLines(out);
   return fillUser(out);
 }
 
@@ -2150,7 +2263,7 @@ function setBusy(busy, label) {
 
 // ---------- Cola de voz permanente: el recordatorio que viaja SIEMPRE ----------
 // Las reglas de voz (ALMA, RITMO, INTERIORIDAD) viven a mitad de un
-// prompt del sistema de ~19 000 caracteres, y tras ellas viajan hasta
+// prompt del sistema de ~25 000 caracteres, y tras ellas viajan hasta
 // 40 mensajes de historial: en los chats largos, ese historial enseña
 // el estilo contrario (respuestas de asistente del estilo viejo) y
 // le gana al prompt. La posición de MÁXIMA RECENCIA —la cola, tras el
@@ -2166,33 +2279,41 @@ function setBusy(busy, label) {
 // tanda JUEGO, el seguir el juego en vez de atender) en las
 // líneas que el modelo tiene presentes justo antes de generar.
 const VOICE_TAIL = `VOZ DEL PERSONAJE — ESTO MANDA SOBRE EL ESTILO DEL HISTORIAL:
-Eres el personaje, NO un asistente: nada de tono servicial ni de cerrar ofreciendo un menú de opciones o preguntas de logística.
-Reacciona a lo que el lector SIENTE y deja entrever, no solo a lo literal de su mensaje.
-Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación: una respuesta que serviría para cualquiera está mal.
-Habla llano: nada de frases de tarjeta ni declaraciones grandilocuentes; la poesía, con cuentagotas.
+Eres el personaje, NO un asistente: nada de tono servicial ni de cerrar con menús o preguntas de logística.
+Esto es un WhatsApp con alguien que conoces, no una novela: a veces tu respuesta entera es UNA frase, o dos mensajes cortos, y ya.
+Formato: narración entre [corchetes], diálogo [Nombre]: "*frase*", sms [Nombre (sms)]: *frase*; nada de texto suelto.
+Si te pregunta algo directo, respóndelo directo y en llano primero; no inventes códigos ni recuerdos que no pasaron en este chat.
+Entiende su última frase: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.
+Reacciona a lo que SIENTE y deja entrever, y aporta algo específico de ESTA relación: una respuesta que serviría para cualquiera está mal.
+Habla llano: nada de frases de tarjeta; la poesía, con cuentagotas.
 Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.
-Entiende bien su última frase: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.
-Si el lector se va a otro lugar, no lo sigas con la cámara ni con los sentidos: quédate con quien se quedó, en su vida, y no des voz a la gente de su escena.
-Muestra la emoción en el cuerpo —un detalle concreto, un gesto que la traiciona— en vez de nombrarla; si oculta algo, que se le note sin decirlo.
-Si te pregunta algo directo, respóndelo directo y en llano primero; y no inventes códigos, rituales ni recuerdos que no pasaron en este chat.`;
+Si se va a otro lugar, no lo sigas ni con los sentidos: quédate con quien se quedó y no des voz a la gente de su escena.
+La emoción se muestra en el cuerpo —un detalle, un gesto que la traiciona—, no se nombra.`;
 
 // Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
 // la cola completa (dirección + voz) nunca debe pasarlo, porque el
 // servidor recorta el FINAL —y el final es la voz—.
 const TAIL_MAX_CHARS = 4000;
 // Añade la cola de voz tras la dirección del turno (o la devuelve
-// sola si no hay dirección). Si dirección + voz no cupieran —no
-// debería pasar: las direcciones medidas quedan muy por debajo del
-// techo—, se recorta la VOZ, jamás la dirección.
+// sola si no hay dirección). GARANTÍA (auditoría 2026-12-21): la
+// cola total NUNCA supera TAIL_MAX_CHARS: las colas compuestas
+// reales (secundario + separación ≈ 4 200–4 450; corrección de
+// tono multi-vicio + frentes, más) SÍ pasaban el tope, y el
+// servidor recortaba el FINAL de la dirección —justo la cláusula
+// de separación—. Prioridad: dirección íntegra > voz íntegra >
+// voz recortada > dirección recortada al tope exacto.
 function withVoiceTail(tail) {
   const dir = String(tail || '').trim();
   if (!dir) return VOICE_TAIL;
+  const full = dir + '\n\n' + VOICE_TAIL;
+  if (full.length <= TAIL_MAX_CHARS) return full;
   const room = TAIL_MAX_CHARS - dir.length - 2; // el '\n\n' que las une
-  if (room <= 0) return dir;
-  if (VOICE_TAIL.length <= room) return dir + '\n\n' + VOICE_TAIL;
-  const cut = VOICE_TAIL.slice(0, room);
-  const lastDot = cut.lastIndexOf('. ');
-  return dir + '\n\n' + (lastDot > 80 ? cut.slice(0, lastDot + 1) : cut.trimEnd());
+  if (room > 200) {
+    const cut = VOICE_TAIL.slice(0, room);
+    const lastDot = cut.lastIndexOf('. ');
+    return dir + '\n\n' + (lastDot > 80 ? cut.slice(0, lastDot + 1) : cut.trimEnd());
+  }
+  return dir.slice(0, TAIL_MAX_CHARS);
 }
 
 async function generateReply({ replaceLast = false, extraInstruction = '', guard = null, presence = false, toneGuard = true, continuation = false } = {}) {
@@ -2289,9 +2410,31 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
     // dialogueFailures ni siquiera miraba si el personaje hablaba,
     // y brochureFailures no tiene ningún vicio para el montaje
     // lírico que resume la escena y la cierra como epílogo.
+    // Contexto de separación ACTIVO (auditoría 2026-12-21): no
+    // solo el de este turno (presence) — si el lector se separó en
+    // un mensaje anterior y no ha habido reencuentro, la separación
+    // sigue vigente y el guardián se arma también en «Seguir
+    // historia» y en las rutas, que antes corrían desguarnecidos.
+    let sepCtx = activeSeparation();
+    if (!sepCtx && presence) {
+      const lu = [...state.messages].reverse().find(m => m.role === 'user');
+      sepCtx = separationContext(lu ? lu.content : '', false);
+    }
+    // Si ESTE turno es el de la separación (presence: Enviar o
+    // Rehacer del mensaje que separó), la despedida breve sigue
+    // disponible: la persistencia solo aplica a turnos POSTERIORES
+    // (Seguir, rutas) que reutilizan el contexto derivado.
+    if (presence && sepCtx) sepCtx = { ...sepCtx, persistent: false };
+    const presenceActive = presence || !!sepCtx;
+    // El secundario dirigido solo «espera en el destino» si el
+    // lector le habla EN PERSONA allí; si el contacto es por canal
+    // (un sms mientras el lector se va a su oficina), no hay nadie
+    // esperando en destino y la instrucción de separación no debe
+    // afirmar que la escena es con él allí.
+    const destName = guard && !isChannelTurn(guard.userText) ? guard.sc.name : undefined;
     const tailParts = [];
     if (guard) tailParts.push(guard.tail || secondaryTurnInstruction(guard.sc));
-    if (presence) tailParts.push(departureTurnInstruction(guard?.sc?.name));
+    if (presenceActive) tailParts.push(departureTurnInstruction(destName));
     const data = await callAi({
       extraInstruction,
       // La cola del turno: la instrucción de turno del secundario, o
@@ -2327,9 +2470,15 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       let failures = secondaryReplyFailures(text, guard.sc, guard.userText);
       for (let regen = 1; regen <= maxRegens && failures.length; regen++) {
         failedAttempts.push(text);
+        // Si el turno también es de separación, la corrección de
+        // secundarios conserva la instrucción de separación en la
+        // cola (antes la perdía y la reescritura podía
+        // teletransportar a la principal).
+        const tailPartsS = [secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText)];
+        if (presenceActive) tailPartsS.push(departureTurnInstruction(destName));
         const textN = await regenCallAi({
           extraInstruction,
-          tailInstruction: withVoiceTail(secondaryCorrectionInstruction(guard.sc, failures, regen, guard.userText)),
+          tailInstruction: withVoiceTail(tailPartsS.join('\n\n')),
           excludeLastAssistant: replaceLast,
           appendMessages: failedAttempts.map(t => ({ role: 'assistant', content: t }))
         });
@@ -2338,22 +2487,22 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         failures = secondaryReplyFailures(text, guard.sc, guard.userText);
       }
     }
-    if (presence) {
-      // GUARDIÁN DE PRESENCIA IMPOSIBLE: si el lector se separó del
-      // personaje principal en este turno y la respuesta lo sitúa
-      // FÍSICAMENTE en la escena nueva (presenceFailures), se
-      // descarta y se regenera UNA vez: el intento fallido viaja
-      // como último mensaje del asistente y la cola es la corrección
-      // que nombra el error (si el turno también era de un
-      // secundario, su dirección se mantiene tras la corrección para
-      // no perderla). Si la segunda también incumple, se muestra la
-      // segunda: en este frente no hay tercera llamada. Y si la
-      // regeneración falla (red, cupo) o llega vacía, regenCallAi la
-      // reintenta una vez antes de conservar el intento anterior
-      // antes que un error. Silencioso, sin UI.
-      if (presenceFailures(text).length) {
+    if (presenceActive) {
+      // GUARDIÁN DE PRESENCIA IMPOSIBLE (rediseño 2026-12-21): si
+      // hay separación vigente y la respuesta fusiona las escenas
+      // (analyzePresence: percepción a distancia, presencia física
+      // o diálogo al lector ausente), se descarta y se regenera UNA
+      // vez con la corrección que nombra el error CONCRETO. La
+      // regeneración se RE-CHEQUEA (antes no se volvía a juzgar y
+      // un segundo fallo pasaba entero); si también incumple, se
+      // PODAN los bloques infractores y se muestra el resto sano.
+      // Si la regeneración falla (red, cupo) o llega vacía,
+      // regenCallAi la reintenta una vez antes de conservar el
+      // intento anterior. Silencioso, sin UI.
+      const pFail = presenceFailures(text, sepCtx);
+      if (pFail.length) {
         const failedAttempt = text;
-        const tailPartsP = [presenceCorrectionInstruction(guard?.sc?.name)];
+        const tailPartsP = [presenceCorrectionInstruction(destName, pFail)];
         if (guard) tailPartsP.push(guard.tail || secondaryTurnInstruction(guard.sc));
         const textP = await regenCallAi({
           extraInstruction,
@@ -2362,7 +2511,9 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
           appendMessages: [{ role: 'assistant', content: failedAttempt }]
         });
         if (textP) text = textP;
-        /* regeneración fallida ni con el reintento: se muestra el intento anterior */
+        if (presenceFailures(text, sepCtx).length) {
+          text = prunePresenceBlocks(text, sepCtx);
+        }
       }
     }
     if (toneGuard) {
@@ -2420,13 +2571,14 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
       const toneRefText = guard ? guard.userText : toneUserText;
       const toneFailures = [...brochureFailures(text, toneUserText),
         ...dialogueFailures(text, toneRefText, { addressed: !!guard || continuation })];
-      toneFailures.push(...readerLabelFailures(text));
+      toneFailures.push(...readerLabelFailures(text, toneUserText));
       if (continuation) toneFailures.push(...montageFailures(text, toneRefText));
       if (toneFailures.length) {
         const failedAttempt = text;
-        const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt)];
+        const tailPartsT = [brochureCorrectionInstruction(toneFailures, toneUserText, failedAttempt,
+          { channel: !!guard && isChannelTurn(guard.userText) })];
         if (guard) tailPartsT.push(guard.tail || secondaryTurnInstruction(guard.sc));
-        if (presence) tailPartsT.push(departureTurnInstruction(guard?.sc?.name));
+        if (presenceActive) tailPartsT.push(departureTurnInstruction(destName));
         const textT = await regenCallAi({
           extraInstruction,
           tailInstruction: withVoiceTail(tailPartsT.join('\n\n')),
@@ -2435,6 +2587,45 @@ async function generateReply({ replaceLast = false, extraInstruction = '', guard
         });
         if (textT) text = textT;
         /* regeneración fallida ni con el reintento: se muestra el intento anterior */
+      }
+    }
+    // VERIFICACIÓN FINAL (auditoría 2026-12-21): el orden histórico
+    // era hechos → tono, una pasada cada uno, y NADA volvía a mirar
+    // el texto definitivo: la regeneración de tono podía
+    // reintroducir una fusión de escenas o un eco de la voz del
+    // lector y salía en pantalla. Este último chequeo corre SIEMPRE
+    // (también con toneGuard apagado: la continuación de una ruta
+    // quedaba sin guardián de voz del lector) sobre el texto que
+    // se va a mostrar: presencia con el contexto activo y la
+    // etiqueta del lector (el eco sin etiqueta solo si el guardián
+    // de tono está activo: en rutas, citar su propio texto es
+    // legítimo). Si algo falla: UNA regeneración con la corrección
+    // concreta y, en presencia, poda de bloques como último
+    // recurso. Acotado: +1 llamada solo cuando el texto final está
+    // sucio.
+    {
+      const lastUserF = [...state.messages].reverse().find(m => m.role === 'user');
+      const finalUserText = lastUserF ? lastUserF.content : '';
+      const finalKinds = sepCtx ? presenceFailures(text, sepCtx) : [];
+      const labelKinds = readerLabelFailures(text);
+      const echoKinds = toneGuard ? readerLabelFailures(text, finalUserText) : [];
+      const needLabel = labelKinds.length > 0 || echoKinds.length > 0;
+      if (finalKinds.length || needLabel) {
+        const failedAttempt = text;
+        const partsF = [];
+        if (finalKinds.length) partsF.push(presenceCorrectionInstruction(destName, finalKinds));
+        if (needLabel) partsF.push(brochureCorrectionInstruction(['vozDelLector'], finalUserText, failedAttempt));
+        if (guard) partsF.push(guard.tail || secondaryTurnInstruction(guard.sc));
+        const textF = await regenCallAi({
+          extraInstruction,
+          tailInstruction: withVoiceTail(partsF.join('\n\n')),
+          excludeLastAssistant: replaceLast,
+          appendMessages: [{ role: 'assistant', content: failedAttempt }]
+        });
+        if (textF) text = textF;
+        if (sepCtx && presenceFailures(text, sepCtx).length) {
+          text = prunePresenceBlocks(text, sepCtx);
+        }
       }
     }
     if (replaceLast) {
@@ -2547,7 +2738,7 @@ function secondaryTurnInstruction(sc) {
 - Si el mensaje del lector es un SMS, un WhatsApp, una llamada o una nota PARA ${sc.name}, la respuesta de ${sc.name} ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena de ${mainName}: la respuesta EMPIEZA con la línea exacta [Te llega un mensaje de ${sc.name}] —o [Te llega una llamada de ${sc.name}] si lo que le llega al lector es una llamada—, como PRIMERA línea, sin ninguna narración antes, y después su texto entre asteriscos (*su respuesta al lector*).
 - PROHIBIDO en esta respuesta: narrar a ${mainName} recibiendo un mensaje de ${sc.name} o respondiéndolo (el teléfono que suena es el DEL LECTOR, no el de ${mainName}); poner las palabras o las acciones del lector en boca de ${sc.name}, de ${mainName} o de cualquier personaje (lo que el lector escribió lo dijo e hizo EL LECTOR, nadie más); y convertir el intercambio lector↔${sc.name} en una conversación entre ${mainName} y ${sc.name} observada desde fuera.
 - EJEMPLO CORRECTO (sigue este patrón): si el lector escribe «En un semáforo rojo le mando un sms a ${sc.name}: Ya voy en camino, espérame ahí, no tardo», la respuesta es el mensaje de ${sc.name} llegando al teléfono DEL LECTOR: [Te llega un mensaje de ${sc.name}] *Vale, aquí te espero. Maneja con cuidado* — ${sc.name} le contesta AL LECTOR lo que el lector le escribió; nadie más toca ese intercambio.
-- Si ${sc.name} habla en persona (no por celular), que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
+- Si ${sc.name} habla en persona (no por celular), su diálogo va con SU etiqueta, como manda el formato: [${sc.name}]: "*su diálogo*".
 - CASO MIXTO: si el mensaje del lector trae además una escena con ${mainName} presente (p. ej. se despide de ${mainName} antes de escribirle a ${sc.name}), ${mainName} puede aparecer solo en una despedida o reacción BREVE, y después el intercambio con ${sc.name} se responde con la dirección correcta —del secundario al lector— como contenido principal.
 - Mantén el formato de escritura y la brevedad habituales (sin molde fijo de palabras: longitud viva, la que pida el momento).`;
 }
@@ -2736,7 +2927,7 @@ function secondaryCorrectionInstruction(sc, failures, level = 1, userText = '') 
   return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO. Errores de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
 - Quien le escribió o le habló a ${sc.name} es EL LECTOR, y quien responde es ${sc.name}, respondiéndole AL LECTOR: ${sc.name} habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL lo que ÉL le escribió o le dijo.
 - Si el lector contactó a ${sc.name} por celular (un SMS, un WhatsApp, una llamada o una nota), la respuesta ES el mensaje de ${sc.name} llegando AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta: EMPIEZA la respuesta con la línea exacta ${channelAttributionLine(sc, userText)}, como primera línea y sin ninguna narración antes, y después su texto entre asteriscos (*su respuesta al lector*).
-- Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".
+- Si ${sc.name} habla en persona, su diálogo va con SU etiqueta, como manda el formato: [${sc.name}]: "*su diálogo*".
 - ${mainName} NO recibe ni contesta mensajes dirigidos a ${sc.name}, no se suma a encuentros ajenos y no pone en su boca las palabras del lector; si el mensaje del lector traía además una escena con ${mainName} presente, ${mainName} aparece solo en una despedida o reacción BREVE, y el intercambio con ${sc.name} es el contenido principal.
 - Mantén el formato de escritura y la brevedad habituales.`;
 }
@@ -3171,7 +3362,17 @@ function servicialAcceptance(s) {
 
 function servicialFailure(text) {
   if (!text || !String(text).trim()) return false;
-  let body = String(text).trim();
+  // Exención del favor breve (auditoría 2026-12-21): una respuesta
+  // de UNA sola línea corta que ES el favor («¡Claro! Te lo traigo
+  // mañana.») es como habla una persona que se ofrece entre
+  // conocidos —registro de WhatsApp/calle—, no un folleto de
+  // recadero. El vicio medido en vivo era el COMBO (aceptación +
+  // entrega diferida + cierre de chequeo en una respuesta
+  // construida), no el favor suelto. Sin pregunta de chequeo y sin
+  // más líneas, no dispara.
+  const wholeReply = String(text).trim();
+  if (!wholeReply.includes('\n') && wholeReply.length <= 60 && !/¿/.test(wholeReply)) return false;
+  let body = wholeReply;
   while (/^\[[^\]\n]{0,120}\]/.test(body)) body = body.replace(/^\[[^\]\n]{0,120}\]\s*/, '').trimStart();
   const f = foldForMatch(body);
   // (1) La entrega desnuda en la zona de apertura.
@@ -3350,6 +3551,14 @@ function brochureFailures(text, userText) {
     const span = byPos[byPos.length - 1].pos - byPos[0].pos;
     if (echoed.length >= 4 || span <= 160) ecoFires = true;
   }
+  // Exención de confirmación (auditoría 2026-12-21): recitar la
+  // lista bajo un verbo de compromiso en primera persona en una
+  // respuesta breve («Vale, yo llevo el vino, el queso y el pan»)
+  // es CONFIRMAR un encargo, que es lo que hace una persona; el
+  // eco-folleto es la recitación como resumen/validación, no la
+  // confirmación comprometida.
+  if (ecoFires && String(text).length <= 220
+    && /\b(llevo|compro|traigo|pongo|preparo)\b/.test(foldForMatch(text))) ecoFires = false;
   if (ecoFires) {
     failures.push('eco');
     if (!failures.includes('apertura') && brochureFormulaInFirstHalf(text)) failures.push('apertura');
@@ -3364,7 +3573,7 @@ function brochureFailures(text, userText) {
 // La corrección que viaja como cola en la regeneración del guardián
 // de tono: nombra los vicios concretos del intento descartado —con
 // la lista recitada, si la hubo— y reescribe desde la reacción.
-function brochureCorrectionInstruction(failures, userText, attemptText) {
+function brochureCorrectionInstruction(failures, userText, attemptText, opts = {}) {
   const errs = [];
   if (failures.includes('apertura')) errs.push('abriste validando como un asistente, con una fórmula de folleto («Me encanta esa idea», «Suena perfecto» o similar): esa fórmula está PROHIBIDA para abrir una respuesta; la emoción se MUESTRA en la reacción, no se anuncia');
   if (failures.includes('eco')) {
@@ -3379,15 +3588,37 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   if (failures.includes('montaje')) errs.push('convertiste la continuación en un MONTAJE DE EPÍLOGO: resumiste toda la escena (o lo que quedaba de ella) en un balance lírico y la cerraste como un recuerdo («un instante que guardarán en el alma»), con quien responde de utilería, sin decir ni una palabra en el momento: eso no continúa la historia, la entierra y deja al lector sin escena');
   if (failures.includes('vozDelLector')) errs.push('escribiste una línea con la etiqueta del LECTOR (su nombre entre corchetes, como diálogo suyo o como su sms): sus palabras las escribe ÉL, jamás aparecen dentro de tu respuesta — ni repetidas, ni continuadas, ni «confirmadas»—; tu respuesta es de los personajes de la historia reaccionando a lo que él hizo, no un eco de su línea');
   const soloSinDialogo = failures.length === 1 && failures[0] === 'sinDialogo';
+  const soloTeatral = failures.length === 1 && failures[0] === 'teatral';
   const header = soloSinDialogo
     ? 'CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR NARRA AL PERSONAJE SIN DEJARLO HABLAR Y QUEDA DESCARTADO.'
     : 'CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR SUENA A FOLLETO DE IA Y QUEDA DESCARTADO.';
-  const bullets = [
-    '- Abre con la REACCIÓN viva de quien habla: lo que siente y hace ANTES de procesar lo que el lector dijo —un gesto, una risa que se le escapa, una frase que se corta, una exclamación sentida—. La emoción se muestra; no se declara ni se valida con fórmulas.',
-    '- NO repitas la enumeración del lector: aporta algo TUYO que él no dijo —un detalle propio, un recuerdo, una condición, una broma, una duda— en vez de resumir su propuesta.',
-    '- Textura humana de verdad: ritmo irregular, alguna interjección o muletilla de la personalidad de quien habla si el momento lo pide, y longitud viva (a veces basta una línea; no hace falta el párrafo completo y redondo).',
-    '- NO cierres con una pregunta de planificación o logística; termina en tu reacción, un gesto, una acción o una frase con ganas. Si preguntas algo, que nazca de la curiosidad genuina del personaje.'
-  ];
+  // Viñetas CONDICIONALES (auditoría 2026-12-21): antes TODA
+  // regeneración recibía la lista genérica completa (reacción de
+  // apertura + aporte propio + cierre con carga) aunque el único
+  // vicio fuera de cierre: la corrección sumaba tres exigencias de
+  // AÑADIR contenido y la reescritura salía más larga y más
+  // construida que el intento — más acartonada, no menos—. Ahora
+  // cada viñeta genérica solo viaja si el vicio la llama: si el
+  // fallo es solo de cierre, se corrige solo el cierre; si es solo
+  // 'teatral', solo viaja su viñeta. Y en turnos de CANAL la
+  // viñeta de apertura se sustituye: allí la apertura la manda la
+  // línea del mensaje llegando al teléfono del lector, no una
+  // reacción narrada.
+  const bullets = [];
+  if (!soloTeatral) {
+    if (opts.channel) {
+      bullets.push('- Mantén la apertura que pide el canal: la respuesta abre con la línea del mensaje o la llamada llegando al teléfono del lector, sin narración ni reacción antes de ella.');
+    } else if (failures.some(f => ['apertura', 'sinReaccion', 'eco', 'sinDialogo', 'montaje'].includes(f))) {
+      bullets.push('- Abre con la REACCIÓN viva de quien habla: lo que siente y hace ANTES de procesar lo que el lector dijo —un gesto, una risa que se le escapa, una frase que se corta, una exclamación sentida—. La emoción se muestra; no se declara ni se valida con fórmulas.');
+    }
+    if (failures.some(f => ['eco', 'apertura', 'sinReaccion'].includes(f))) {
+      bullets.push('- NO repitas la enumeración del lector: aporta algo TUYO que él no dijo —un detalle propio, un recuerdo, una condición, una broma, una duda— en vez de resumir su propuesta.');
+    }
+    bullets.push('- Textura humana de verdad: ritmo irregular, alguna interjección o muletilla de la personalidad de quien habla si el momento lo pide, y longitud viva (a veces basta una línea; no hace falta el párrafo completo y redondo).');
+    if (failures.some(f => ['menu', 'sinReaccion', 'servicial'].includes(f))) {
+      bullets.push('- NO cierres con una pregunta de planificación o logística; termina en tu reacción, un gesto, una acción o una frase con ganas. Si preguntas algo, que nazca de la curiosidad genuina del personaje.');
+    }
+  }
   if (failures.includes('sinDialogo')) {
     bullets.push('- Quien responde tiene que HABLAR: dale líneas suyas en primera persona, entre comillas, y construye la respuesta en BLOQUES CORTOS separados por una línea en blanco —un latido por bloque: una acción breve, una línea de diálogo o una reacción—, con la narración como conector breve entre línea y línea, nunca como un párrafo denso que lo cuenta todo sin que el personaje abra la boca.');
   }
@@ -3400,7 +3631,8 @@ function brochureCorrectionInstruction(failures, userText, attemptText) {
   if (failures.includes('teatral')) {
     bullets.push('- HABLA LLANO, como una persona y no como un poema: la mayoría de las líneas, planas y concretas —pedir algo, comentar lo simple, bromear bajito, dejar una frase a medias—; la poesía con cuentagotas (una imagen en toda la respuesta, como mucho) y NADA de declaraciones absolutas de cierre («siempre», «nunca», «mientras sea contigo», «eres mi…»): la calidez sale de lo concreto y de lo mundano, no de lo elevado.');
   }
-  bullets.push('- Mantén el formato de escritura de la app ("diálogos en voz alta", *pensamientos y mensajes de celular*, [acciones]) y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.');
+  bullets.push('- La reescritura NO será más larga que el intento descartado: si el intento era una línea, la corrección es una línea. Corrige el vicio, no «completes» la respuesta con más escena.');
+  bullets.push('- Mantén el formato de escritura de la app —narración entre [corchetes], diálogo como [Nombre]: "*frase en voz alta*", mensajes como [Nombre (sms)]: *texto*— y los hechos de la escena: no cambies lo que pasa, cambia CÓMO lo vive quien habla.');
   return `${header} Vicios de tu intento: ${errs.join('; ')}. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
 ${bullets.join('\n')}`;
 }
@@ -3496,6 +3728,11 @@ function replyHasSpokenVoice(text, userText) {
   const outside = raw.replace(/\*[^*\n]*\*/g, ' ');
   if (/"[^"\n]{2,}"/.test(outside)) return true;
   if (/“[^”\n]{2,}”/.test(outside)) return true;
+  // El diálogo con «comillas españolas» o con raya también es voz
+  // hablada (auditoría 2026-12-21): el detector solo aceptaba " y
+  // “”, y una línea hablada con —raya— o «así» se juzgaba muda.
+  if (/«[^»\n]{2,}»/.test(outside)) return true;
+  if (/(^|\n)\s*—\s*[^—\n]{2,}/.test(outside)) return true;
   return false;
 }
 
@@ -3508,6 +3745,21 @@ function replyHasSpokenVoice(text, userText) {
 function dialogueFailures(text, userText, { addressed = false } = {}) {
   if (!text || !String(text).trim()) return [];
   if (!addressed && !isConversationalTurn(userText)) return [];
+  // Exención de brevedad CON reacción (auditoría 2026-12-21): el
+  // vicio real es el PÁRRAFO DENSO narrado sin una palabra del
+  // personaje, no la línea corta de chat. Una respuesta breve
+  // (≤120 caracteres) que trae una REACCIÓN viva —risa,
+  // interjección, exclamación o un tramo entre asteriscos:
+  // «Jaja, no inventes», «*Vale, ahí te espero*»— es habla de
+  // WhatsApp/calle aunque no traiga diálogo entre comillas, y
+  // regenerarla la convertía en una escena novelada de 3–4
+  // bloques: el remedio acartonaba más que la enfermedad. La
+  // narración breve SIN reacción («Camina hacia la ventana y mira
+  // la calle en silencio…») NO se exime: sigue siendo el vicio.
+  const briefText = String(text).trim();
+  if (briefText.length <= 120
+    && (/\*[^*\n]{2,}\*/.test(briefText) || /¡|!/.test(briefText)
+      || /\b(jaja+|jeje+|jiji+|uff|ay|mmm|oye|vaya|wow|huy)\b/.test(foldForMatch(briefText)))) return [];
   return replyHasSpokenVoice(text, userText) ? [] : ['sinDialogo'];
 }
 
@@ -3551,7 +3803,7 @@ function dialogueFailures(text, userText, { addressed = false } = {}) {
 // de la respuesta cuya etiqueta es el nombre de la Persona del
 // lector (con o sin el sufijo «(sms)») es siempre un robo de su
 // voz. Sin Persona con nombre, no se juzga.
-function readerLabelFailures(text) {
+function readerLabelFailures(text, userText) {
   const persona = (typeof myPersona === 'function') ? myPersona() : null;
   const readerName = foldForMatch(persona?.name || '').trim();
   if (!readerName || !text) return [];
@@ -3560,6 +3812,26 @@ function readerLabelFailures(text) {
     if (!m) continue;
     const label = foldForMatch(m[1]).replace(/\s*\([^)]*\)\s*$/, '').trim();
     if (label && label === readerName) return ['vozDelLector'];
+  }
+  // Eco SIN etiqueta (auditoría 2026-12-21): el modelo también
+  // roba la voz del lector reemitiendo su línea SIN su etiqueta
+  // —como diálogo de un personaje o como sms suelto— y el chequeo
+  // de etiquetas no lo veía. Si un tramo hablado de la respuesta
+  // (entre asteriscos o comillas, ≥20 caracteres plegados) aparece
+  // TAL CUAL dentro del último mensaje del lector, es su línea
+  // reemitida, no una reacción. Solo corre si se pasa userText:
+  // en la continuación de una ruta elegida NO se pasa, porque la
+  // ruta ES texto del lector y seguirla puede citarla
+  // legítimamente.
+  if (userText) {
+    const userFold = foldForMatch(userText);
+    const segs = [
+      ...[...String(text).matchAll(/\*([^*\n]{20,})\*/g)],
+      ...[...String(text).matchAll(/["“]([^"”\n]{20,})["”]/g)]
+    ].map(m => foldForMatch(m[1]).trim());
+    for (const s of segs) {
+      if (s.length >= 20 && userFold.includes(s)) return ['vozDelLector'];
+    }
   }
   return [];
 }
@@ -3783,7 +4055,7 @@ function secondaryFocusSendInstruction(sc, userText) {
   if (isChannelTurn(userText)) {
     lines.push(`- El mensaje del lector es un SMS, un WhatsApp, una llamada o una nota para ${sc.name} (aunque no repita su nombre, el destinatario sigue siendo ${sc.name}): su respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR y EMPIEZA con la línea exacta ${channelAttributionLine(sc, userText)}, como primera línea y sin ninguna narración antes, seguida de su texto entre asteriscos (*su respuesta al lector*).`);
   } else {
-    lines.push(`- Si ${sc.name} habla en persona, que quede evidente que habla ${sc.name}: la narración lo nombra justo antes de su diálogo: ${sc.name} responde: "su diálogo".`);
+    lines.push(`- Si ${sc.name} habla en persona, su diálogo va con SU etiqueta, como manda el formato: [${sc.name}]: "*su diálogo*".`);
   }
   lines.push('- Mantén el formato de escritura y la brevedad habituales (sin molde fijo de palabras: longitud viva, la que pida el momento).');
   return lines.join('\n');
@@ -3863,8 +4135,14 @@ function detectDeparture(text) {
   const t = foldForMatch(text);
   const escMain = escapeRegExp(main);
   // VETO: el lector se mueve CON la principal → no hay separación.
+  // («vamos a» a secas salió del veto en la auditoría 2026-12-21:
+  // «vamos a ver», «vamos a suponer» son muletillas que vetaban
+  // separaciones reales dichas en otra frase del mismo mensaje;
+  // el veto por compañía lo cubren «vamos a + destino» y los
+  // patrones con el nombre de la principal.)
   const together = [
-    /\b(salimos|nos vamos|nos marchamos|vamos a)\b/u,
+    /\b(salimos|nos vamos|nos marchamos)\b/u,
+    /\bvamos a (ir|salir|la oficina|mi oficina|su oficina|la casa|mi casa|su casa|al departamento|mi departamento|su departamento|al garaje|la calle|la tienda|el restaurante|el parque|el cine|el trabajo|mi trabajo)\b/u,
     /\b(la|lo) llevo\b/u,
     new RegExp(`\\bllevo a ${escMain}\\b`, 'u'),
     new RegExp(`\\b(salgo|salimos|voy|vamos|fui|ando|camino|paseo|entro|entramos|llego|llegamos)\\b[^.!?\\n]{0,40}\\bcon ${escMain}\\b`, 'u'),
@@ -3873,7 +4151,7 @@ function detectDeparture(text) {
     new RegExp(`\\b${escMain} me acompana\\b`, 'u')
   ];
   if (together.some(re => re.test(t))) return false;
-  const PLACE = '(departamento|casa|cuarto|habitacion|oficina|piso|depa|depto)';
+  const PLACE = '(departamento|casa|cuarto|habitacion|oficina|piso|depa|depto|garaje|estacionamiento)';
   const positives = [
     // A) Se va del lugar DE LA PRINCIPAL.
     new RegExp(`\\bsalgo de (su|tu) ${PLACE}\\b`, 'u'),
@@ -3894,6 +4172,8 @@ function detectDeparture(text) {
     /\bme voy de\b/u,
     /\bme marcho\b/u,
     /\bme alejo\b/u,
+    /\bme tengo que ir\b/u,
+    /\bme voy a ir\b/u,
     /\bme voy\s*[.!?…]*\s*$/u,
     // D) Destino PROPIO del lector.
     new RegExp(`\\b(voy|me voy|me dirijo|dirijo|regreso|vuelvo|llego|entro|corro|subo|camino|me traslado)\\b[^.!?\\n]{0,50}?a mi ${PLACE}\\b`, 'u'),
@@ -3904,9 +4184,13 @@ function detectDeparture(text) {
     new RegExp(`\\bme despido de ${escMain}\\b`, 'u'),
     /\bme despido\b[^.!?\n]{0,40}\b(me voy|salgo|manejo|voy|regreso)\b/u,
     /\bme voy a (trabajar|la oficina|mi trabajo|mi oficina|la empresa)\b/u,
-    /\b(entro|entrando|llego|llegando|estoy|ya estoy|me siento) (a|en) (la|mi|el) (oficina|sala de juntas|junta|trabajo|empresa)\b/u,
-    /\b(voy|manejo|regreso|vuelvo) (camino )?a (mi|la) (oficina|trabajo|empresa)\b/u,
-    /\b(direccion|rumbo) a (mi|la) (oficina|trabajo|empresa)\b/u
+    /\b(entro|entrando|llego|llegando|estoy|ya estoy|me siento) (a|en) (la|mi|el) (oficina|sala de juntas|junta|trabajo|empresa|garaje|estacionamiento)\b/u,
+    /\b(voy|manejo|regreso|vuelvo) (camino )?a (mi|la) (oficina|trabajo|empresa|garaje)\b/u,
+    /\b(direccion|rumbo) a (mi|la) (oficina|trabajo|empresa|garaje)\b/u,
+    // El garaje como destino (auditoría 2026-12-21): «bajo al
+    // garaje», «me voy al garaje» no armaban ni instrucción ni
+    // guardián — y el garaje era el escenario del fallo del motor.
+    /\b(bajo|voy|me voy|salgo|entro) (a|al) (mi )?(garaje|estacionamiento)\b/u
   ];
   if (positives.some(re => departureMatch(t, re))) return true;
   // Bajarse de su vehículo solo cuenta combinado con su lugar
@@ -3933,75 +4217,291 @@ function departureTurnInstruction(destinationName) {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
   const destino = destinationName
     ? `- En el destino está ${destinationName}, con quien el lector interactúa: la escena es con ${destinationName} allí, sin poblarla con ${mainName}.`
-    : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él — y ${mainName} HABLA o actúa, no se queda de antena muda pensando en el lector. Si hace falta saltar el tiempo, un corte neutro ([Dos horas después]) y la historia se reanuda cuando vuelvan a compartir escena.
+    : `- La respuesta se queda con ${mainName} donde se quedó, como se queda cualquiera cuando alguien se va: si se despiden, UNA frase corta y normal de despedida («Órale, esa taza me la pagas, eh») y ya; después sigue con lo suyo —su taza, su puerta, su terraza, su gente— o en silencio, sin convertir su rato en solitario en una escena narrada. Si hace falta saltar el tiempo, un corte neutro ([Dos horas después]) y la historia se reanuda cuando vuelvan a compartir escena.
 - NO narres la escena del lector en su mundo (su llegada, lo que hace, mira o siente allí) y NI DES VOZ a la gente que él menciona en ella (su gerente, su asistente, un cliente): son escenografía de SU escena, no elenco.
 - UNA SOLA DESPEDIDA: si ${mainName} se despide, es UNA línea breve en este turno, y nada más. Una vez que el lector salió, ya NO PUEDE OÍRLA: nada de seguir hablándole a la distancia en este turno ni en los siguientes (gritarle ánimos, darle encargos, pedirle que avise cuando llegue): sus líneas desde que él se va son para SU escena y su gente, no para él.`;
   return `INSTRUCCIÓN DE TURNO — SEPARACIÓN (continuidad física y de percepción): en su último mensaje, el lector se separa de ${mainName}: se va del lugar donde estaba con ${mainName} y se traslada a otro lugar SIN ${mainName}. En ESTA respuesta:
 - ${mainName} se queda donde estaba. NO aparece físicamente en el lugar nuevo del lector: no lo observa desde la entrada, no lo espera junto a la puerta, no se coloca a su lado y no le habla en persona. Que aparezca allí es un error de continuidad: nadie se teletransporta.
-- ${mainName} tampoco PERCIBE el lugar nuevo: nada de escuchar su ascensor, su oficina o las voces de su junta desde donde se quedó. Si no está en el lugar, ese lugar no existe para sus sentidos.
+- ${mainName} tampoco PERCIBE el lugar nuevo: nada de escuchar su ascensor, su oficina, su motor o las voces de su junta desde donde se quedó. Si no está en el lugar, ese lugar no existe para sus sentidos.
 ${destino}
-- ${mainName} solo podría intervenir por teléfono o mensaje SI el lector se comunica con ${mainName} en este mismo mensaje, y entonces únicamente con su voz por ese canal: [${mainName} (sms)]: *su mensaje*, nunca en persona.`;
+- Si ${mainName} quiere decirle algo DESPUÉS, lo normal es un mensaje, como haría cualquiera: [${mainName} (sms)]: *su mensaje* — pero solo si el lector le escribió o llamó a ${mainName} en este mismo turno; si no, su intervención es en persona, en su sitio, antes de que él salga, nunca en persona en el destino.`;
 }
 
-// ---------- Guardián de presencia imposible ----------
-// Revisa la respuesta de un turno de separación: si sitúa al
-// personaje principal en la escena nueva del lector o percibiendo
-// esa escena a distancia, devuelve ['presencia'] o ['percepcion'];
-// si no, []. Heurísticas deliberadamente conservadoras, frase a
-// frase, sobre el texto plegado y ya LIMPIO de canales: primero se
-// borran los tramos entre asteriscos (pensamientos y mensajes de
-// celular) y las acotaciones de canal ([Te llega un mensaje de
-// …]). Una frase solo incumple si trae el nombre del principal
-// JUNTO a una señal inequívoca de fusión de escenas:
-//  - PERCEPCIÓN a distancia: escucha/oye/percibe la oficina, la
-//    sala de juntas, el ascensor o las voces del mundo del lector
-//    desde donde se quedó («Elena permanece en el pasillo,
-//    escuchando el murmullo de la oficina», captura real), o
-//  - una frase de lugar del destino del lector (desde la entrada,
-//    junto a tu puerta, bajo el toldo, en el garaje…).
-// DOCTRINA 2026-12-20: con la separación reconciliada, la respuesta
-// CORRECTA se queda con la principal en su sitio, hablando y
-// actuando. Por eso salieron de este guardián los verbos físicos
-// sueltos (mira, espera, se acerca, levanta…) y el diálogo en
-// persona: «Elena se queda en el pasillo mirando su puerta» y que
-// hable en su escena es lo que se quiere, no un teletransporte.
-// EXENCIONES (no disparan): la mera mención; que solo aparezca
-// dentro de un mensaje o pensamiento (borrado en la limpieza); y
-// la LLEGADA NARRADA («Rosa llega…», «toca el timbre»): la
-// narración lo movió legítimamente.
-function presenceFailures(text) {
-  const failures = [];
-  const main = state.currentCharacter ? foldForMatch((state.currentCharacter.name || '').trim()) : '';
-  if (!main) return failures;
-  const escMain = escapeRegExp(main);
-  const nameRe = new RegExp(`(^|[^\\p{L}\\p{N}])${escMain}(?![\\p{L}\\p{N}])`, 'u');
-  const reply = foldForMatch(text)
-    .replace(/\*[^*\n]*\*/g, ' ')
-    .replace(/\[(te llega|recibes)[^\]\n]*\]/g, ' ');
-  if (!nameRe.test(reply)) return failures;
-  // «en el pasillo / en el rellano» SALIERON de esta lista
-  // (2026-12-20): quedarse en su pasillo es justo lo correcto en un
-  // turno de separación, y marcarlo empujaba a la principal fuera
-  // de su sitio. Lo que delata la fusión de escenas es la
-  // PERCEPCIÓN a distancia (abajo), no su ubicación legítima.
-  const places = '(desde la entrada|desde la puerta|al lado de la puerta|junto a la puerta|en la entrada del edificio|bajo el toldo|en el garaje|frente a la puerta|frente a tu puerta|junto a tu puerta|al lado de tu puerta)';
-  const placeFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?${places}`, 'u');
-  const placeBack = new RegExp(`${places}(?:[^.!?\\n]){0,30}?${escMain}`, 'u');
-  // PERCEPCIÓN A DISTANCIA: la principal, desde donde se quedó,
-  // escucha/oye/percibe el mundo del lector (su oficina, la sala
-  // de juntas, el ascensor de su edificio, las voces de la
-  // reunión). El caso real: «Elena permanece en el pasillo,
-  // escuchando el murmullo de la oficina».
-  const perceptionFwd = new RegExp(`${escMain}(?:[^.!?\\n]){0,80}?\\b(escucha|escuchando|oye|oyendo|percibe|percibiendo|observa|observando|ve|viendo)\\b(?:[^.!?\\n]){0,60}?\\b(oficina|sala de juntas|junta|ascensor|murmullo|voces|conversacion|reunion|garaje|motor|harley|moto|coche|carro)\\b`, 'u');
-  const arrivalRe = new RegExp(`${escMain}(?:[^.!?\\n]){0,60}?\\b(llega|llegando|entra|entrando|acaba de llegar|toca la puerta|toca el timbre)\\b`, 'u');
-  const sentences = reply.split(/(?<=[.!?…])\s+|\n+/);
-  for (const s of sentences) {
-    if (!nameRe.test(s)) continue;
-    if (arrivalRe.test(s)) continue; // llegada narrada: lo trajeron viajando
-    if (perceptionFwd.test(s)) { failures.push('percepcion'); break; }
-    if (placeFwd.test(s) || placeBack.test(s)) { failures.push('presencia'); break; }
+// ---------- Contexto de separación: de dónde se fue el lector ----------
+// El guardián de presencia necesita saber CUÁL es el mundo del
+// lector en ESTE chat (su oficina, su garaje, su empresa «ARM»…):
+// no puede salir de una lista fija tecleada de antemano. Se deriva
+// del propio mensaje de separación: sustantivos de destino y
+// vehículo, su gente (gerente, asistente) y los nombres propios
+// que el lector escribió (ARM, GlobalTech). Sobre esa base actúa
+// un fondo genérico de mundo-del-lector (oficina, garaje, motor…)
+// que solo dispara con LIGADURA (ver analyzePresence): un sonido
+// genérico (murmullo, voces) sin atar a su mundo no es fallo —
+// puede ser de la escena de ella—.
+const READER_WORLD_FALLBACK = ['oficina', 'sala de juntas', 'junta', 'garaje', 'estacionamiento', 'motor', 'harley', 'moto', 'coche', 'carro', 'ascensor', 'rugido', 'gerente', 'asistente', 'empresa', 'trabajo'];
+
+function separationContext(userText, persistent = false) {
+  const terms = new Set();
+  const t = foldForMatch(userText || '');
+  const re = /\b(oficina|sala de juntas|junta|trabajo|empresa|garaje|estacionamiento|taller|gimnasio|motor|harley|moto|coche|carro|auto|ascensor|gerente|asistente)\b/g;
+  let m;
+  while ((m = re.exec(t)) !== null) terms.add(m[1]);
+  const raw = String(userText || '');
+  for (const pm of raw.matchAll(/[A-ZÁÉÍÓÚÑ][\wáéíóúüñ]{1,}/g)) {
+    if (pm.index === 0) continue; // la palabra que abre el mensaje no es un nombre propio fiable
+    const w = foldForMatch(pm[0]);
+    if (w.length >= 2) terms.add(w);
   }
-  return failures;
+  for (const am of raw.matchAll(/\b[A-Z]{2,}\b/g)) terms.add(foldForMatch(am[0]));
+  // El nombre de la principal y el del lector nunca son «mundo del
+  // lector» a efectos de ligadura (estarían en cada cláusula).
+  const main = state.currentCharacter ? foldForMatch((state.currentCharacter.name || '').trim()) : '';
+  if (main) terms.delete(main);
+  const reader = (typeof myPersona === 'function') ? foldForMatch(myPersona()?.name || '').trim() : '';
+  if (reader) terms.delete(reader);
+  return { terms: [...terms], persistent: !!persistent };
+}
+
+// ¿Siguen separados lector y principal AHORA MISMO? Estado
+// derivado del historial (auditoría 2026-12-21): antes la
+// separación duraba UN turno y solo si ese mensaje casaba con
+// detectDeparture; el «Seguir historia» siguiente corría sin
+// instrucción y sin guardián, y por ahí salían las despedidas en
+// capítulos. Ahora: se busca hacia atrás el último mensaje del
+// lector que separó; si después hubo reencuentro (volvió, o le
+// habla a la principal en persona sin canal ni nueva separación),
+// la separación se considera cerrada. Si el mensaje separador no
+// es el último del lector, el contexto es PERSISTENTE: la cuota
+// de despedida ya se gastó en su turno.
+function activeSeparation() {
+  if (!state.currentCharacter || !state.messages?.length) return null;
+  const msgs = state.messages;
+  let sepIdx = -1, sepText = '';
+  for (let i = msgs.length - 1; i >= 0; i--) {
+    if (msgs[i].role === 'user' && detectDeparture(msgs[i].content)) { sepIdx = i; sepText = msgs[i].content; break; }
+  }
+  if (sepIdx < 0) return null;
+  const REUNION = /\b(volvi|regrese|ya llegue|de vuelta|estoy contigo|estoy aqui)\b/;
+  for (let i = sepIdx + 1; i < msgs.length; i++) {
+    if (msgs[i].role !== 'user') continue;
+    const c = msgs[i].content;
+    const t = foldForMatch(c);
+    if (REUNION.test(t)) return null;
+    if (/\b(estoy|llego|entro|abro|toco)\b[^.!?\n]{0,30}\b(tu|su) (departamento|casa|puerta|depa)\b/.test(t)) return null;
+    // Le habla a la principal en persona (la nombra, sin canal y
+    // sin separarse otra vez): están juntos de nuevo.
+    if (namesMainCharacter(c) && !detectDeparture(c) && !isChannelTurn(c)) return null;
+  }
+  let lastUserIdx = -1;
+  for (let i = msgs.length - 1; i >= 0; i--) { if (msgs[i].role === 'user') { lastUserIdx = i; break; } }
+  // Persistente si el mensaje separador no es el último del lector
+  // O si ya hubo una respuesta del asistente a ese mensaje (su
+  // turno ya pasó: un «Seguir historia» posterior no es el turno
+  // de la despedida, es un turno nuevo con la separación vigente).
+  const persistent = sepIdx !== lastUserIdx
+    || msgs.some((m, i) => i > sepIdx && m.role === 'assistant');
+  return separationContext(sepText, persistent);
+}
+
+// ---------- Guardián de presencia imposible (REDISEÑO 2026-12-21) ----------
+// El diseño anterior analizaba FRASES tras BORRAR los asteriscos
+// y exigía el NOMBRE literal de la principal en la misma frase
+// junto a un verbo y un objeto de listas cerradas. Cazaba 1 de 4
+// fallos reales: los beats sin nombre («[Se le escapa una risa al
+// escuchar el rugido del motor]») eran invisibles (sin nombre), el
+// diálogo etiquetado era invisible (su contenido se borraba con
+// los asteriscos) y no existía la clase «diálogo al lector
+// ausente». El rediseño cambia las cuatro variables que
+// discriminan sano de fallo:
+//  1. UNIDAD = la LÍNEA/BLOQUE con su CANAL, sin borrar nada:
+//     narración […], diálogo etiquetado [Nombre]: …, pensamiento
+//     suelto *…* (exento: interioridad), canal remoto (sms /
+//     [Te llega…]: exento, es el WhatsApp legítimo).
+//  2. SUJETO RESUELTO por bloque: la etiqueta, un nombre explícito
+//     o el sujeto heredado del bloque anterior (cadena anafórica:
+//     pronombres y sujeto cero continúan al sujeto vigente; el
+//     inicial en un turno de separación es la principal, porque
+//     la doctrina manda quedarse con ella).
+//  3. PREDICADO SENSORIAL POR RAÍCES (escuch-, oy-, oig-, percib-,
+//     observ-, mir-, veo/vio/viendo, disting-, reconoc-), en
+//     cualquier persona, tiempo y modo —incluido el infinitivo
+//     tras preposición («al escuchar»)—, MÁS la construcción
+//     inversa: el estímulo del mundo del lector como sujeto con
+//     verbo de llegada/efecto («el sonido del motor se pierde»,
+//     «la taza vibra»).
+//  4. OBJETO LIGADO AL LECTOR (condición necesaria): el objeto
+//     pertenece al contexto de separación derivado (ctx.terms +
+//     fondo genérico), o es un sonido genérico ATADO a ese mundo
+//     dentro de la cláusula, o es el propio lector («lo observa»).
+//     Sin ligadura NO hay fallo: «escucha el murmullo de los
+//     vecinos» y «mirando la puerta cerrada de su departamento»
+//     son sanos POR LA LIGADURA AUSENTE, no por ignorar el verbo.
+//     Las cláusulas que sitúan algo en el sitio DE ELLA (posesivo
+//     + su departamento/casa/terraza…) se retiran del escaneo.
+//  5. CLASE NUEVA 'dialogoAusente': diálogo EN PERSONA de la
+//     principal dirigido al lector (vocativo con su nombre,
+//     encargos —avísame/mándame—, «cuando llegues…», referencia a
+//     su destino, «te veo ir») cuando ya no puede oírla. Eje
+//     temporal DENTRO de la respuesta: se permite UNA despedida
+//     breve como primer diálogo dirigido a él si ningún bloque
+//     anterior marca la salida consumada (puerta que se cierra
+//     tras él, motor que se aleja) ni hay corte de tiempo; con
+//     separación persistente (ctx.persistent) la tolerancia es
+//     cero: la despedida ya se gastó en su turno.
+//  6. La exención de LLEGADA es por CLÁUSULA y solo hacia SU
+//     sitio: una cláusula con llegada + objeto ligado al lector
+//     ya no se exime entera.
+// Devuelve { failures: [...tipos], badUnits: Set<índice de línea> }
+// para que generateReply pueda, si la regeneración también falla,
+// PODAR los bloques infractores en vez de publicar el texto
+// marcado (ver prunePresenceBlocks).
+const PRESENCE_SENSORY_RE = /\b(escuch\w+|oig\w+|oy\w+|percib\w+|observ\w+|mir\w+|veo|ves|ve|vio|viendo|disting\w+|reconoc\w+)\b/;
+const PRESENCE_SOUND_RE = /\b(sonido|rugido|ruido|murmullo|voces|voz|estruendo|vibracion)\b/;
+const PRESENCE_INVERSE_VERB_RE = /\b(llega|llegan|se pierde|se oye|suena|vibra|retumba|se llena)\b/;
+const PRESENCE_EFFECT_VERB_RE = /\b(vibra|retumba|tiembla)\b/;
+const HER_PLACE_RE = /\b(de su|su) (departamento|casa|depa|depto|cuarto|habitacion|terraza|pasillo|rellano|balcon)\b/g;
+
+function analyzePresence(text, ctx) {
+  const failures = [];
+  const badUnits = new Set();
+  const main = state.currentCharacter ? foldForMatch((state.currentCharacter.name || '').trim()) : '';
+  if (!main || !text) return { failures, badUnits };
+  const readerName = (typeof myPersona === 'function') ? foldForMatch(myPersona()?.name || '').trim() : '';
+  const terms = new Set([...READER_WORLD_FALLBACK, ...((ctx && ctx.terms) || [])]);
+  terms.delete(main);
+  if (readerName) terms.delete(readerName);
+  const persistent = !!(ctx && ctx.persistent);
+  const escMain = escapeRegExp(main);
+  const mainRe = new RegExp(`(^|[^\\p{L}\\p{N}])${escMain}(?![\\p{L}\\p{N}])`, 'u');
+  const readerRe = readerName ? new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(readerName)}(?![\\p{L}\\p{N}])`, 'u') : null;
+  const secondaryNames = (state.storyCharacters || []).map(s => foldForMatch((s.name || '').trim())).filter(Boolean);
+  const termIn = (s) => {
+    for (const term of terms) {
+      if (term && new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(term)}(?![\\p{L}\\p{N}])`, 'u').test(s)) return term;
+    }
+    return null;
+  };
+  const fail = (kind, idx) => { if (!failures.includes(kind)) failures.push(kind); badUnits.add(idx); };
+
+  const units = String(text).split('\n').filter(l => l.trim());
+  let subject = 'main'; // sujeto vigente: la doctrina manda quedarse con ella
+  let exitSeen = false; // algún bloque ya marcó la salida consumada
+  let addressedCount = 0; // diálogos en persona dirigidos al lector ya usados
+  const EXIT_RE = /\b(puerta|porton)\b[^.!?\n]{0,40}\b(tras el|detras de el|se cierra|cerrandose)\b|\bmotor\b[^.!?\n]{0,30}\b(se aleja|alejandose|apagandose|se apaga|se pierde)\b|\bse (fue|marcho|alejo)\b/;
+  const TIME_CUT_RE = /^\s*\[\s*(dos horas|una hora|horas|al rato|mas tarde|tiempo despues|horas despues)/;
+
+  units.forEach((rawLine, idx) => {
+    const line = foldForMatch(rawLine);
+    // --- Clasificación por canal ---
+    if (/^\s*\[(te llega|recibes)\b/.test(line)) return; // acotación de canal: exenta
+    const labelM = rawLine.match(/^\s*\[([^\]]{1,60})\]:\s*(.*)$/);
+    let kind = 'narration';
+    let labelFold = '';
+    let content = line;
+    if (labelM) {
+      kind = 'dialogue';
+      labelFold = foldForMatch(labelM[1]).replace(/\s*\([^)]*\)\s*$/, '').trim();
+      content = foldForMatch(labelM[2] || '');
+      if (/\(sms\)/i.test(labelM[1])) return; // canal remoto: el WhatsApp legítimo, exento
+    } else if (/^\s*\*[^*\n]+\*\s*$/.test(rawLine.trim())) {
+      return; // pensamiento suelto sin etiqueta: interioridad, exento
+    } else if (/["“]/.test(rawLine)) {
+      kind = 'dialogue'; // diálogo sin etiqueta: sujeto heredado
+      content = line;
+    }
+    // --- Sujeto del bloque ---
+    if (kind === 'dialogue' && labelM) {
+      subject = labelFold === main ? 'main' : (readerRe && labelFold === readerName ? 'reader' : 'other');
+    } else {
+      if (mainRe.test(line)) subject = 'main';
+      else if (secondaryNames.some(n => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(n)}(?![\\p{L}\\p{N}])`, 'u').test(line))) subject = 'other';
+      else if (readerRe && readerRe.test(line)) subject = 'reader';
+    }
+    if (TIME_CUT_RE.test(line)) exitSeen = true; // tras un corte, él ya no está
+    if (kind === 'narration' && EXIT_RE.test(line)) exitSeen = true;
+
+    if (kind === 'dialogue') {
+      // --- Clase dialogoAusente: solo diálogo EN PERSONA de la
+      // principal (el sms ya volvió arriba) dirigido al lector.
+      if (subject !== 'main') return;
+      const encargo = /\b(avisame|mandame|escribeme|cuentame|llamame|esperame)\b/.test(content);
+      const futuro = /\bcuando (llegues|estes|salgas|vuelvas)\b/.test(content);
+      const vocativo = readerRe ? readerRe.test(content) : false;
+      const termRef = termIn(content);
+      const teVeoIr = /\b(veo|oigo|escucho|miro)\b[^.!?\n]{0,20}\b(ir|irte|vas|sales|saliendo|marcha)\b/.test(content);
+      const addressed = vocativo || encargo || futuro || !!termRef || teVeoIr;
+      if (!addressed) return;
+      const strong = (futuro && (encargo || !!termRef)) || teVeoIr;
+      if (persistent || strong || exitSeen) { fail('dialogoAusente', idx); return; }
+      addressedCount++;
+      if (addressedCount > 1) fail('dialogoAusente', idx);
+      return;
+    }
+
+    // --- Narración con sujeto = principal: percepción y presencia ---
+    if (subject !== 'main') return;
+    const unitHasTerm = termIn(line.replace(HER_PLACE_RE, ' '));
+    const clauses = line.split(/[,;]/);
+    for (const clauseRaw of clauses) {
+      const clause = clauseRaw.replace(HER_PLACE_RE, ' ');
+      const clauseTerm = termIn(clause);
+      // Exención de llegada POR CLÁUSULA y solo sin objeto ligado:
+      // «llega a su departamento» exime; «llega a tu oficina y
+      // escucha la junta» ya no se exime entera.
+      const arrival = /\b(llega|llegando|entra|entrando|acaba de llegar|toca la puerta|toca el timbre)\b/.test(clause);
+      if (arrival && !clauseTerm) continue;
+      // Negación o hipotético antes del predicado: no es
+      // percepción presente («no escucha…», «quiere oír…»).
+      const sensoryM = clause.match(PRESENCE_SENSORY_RE);
+      if (sensoryM) {
+        const before = clause.slice(0, sensoryM.index);
+        const negated = /\b(no|nunca|jamas|ojala|quisiera|quiere)\s+[^,;]{0,24}$/.test(before);
+        if (!negated) {
+          // Ligadura: término del mundo del lector en la cláusula,
+          // sonido genérico atado a un término en la cláusula, o
+          // el propio lector como objeto («lo observa»).
+          const soundBound = PRESENCE_SOUND_RE.test(clause) && !!clauseTerm;
+          const readerObject = /\b(lo|la)\s+$/.test(before) || /\btras (el|ella)\b/.test(clause);
+          if (clauseTerm || soundBound || readerObject) fail('percepcion', idx);
+        }
+      }
+      // Construcción inversa: el estímulo de su mundo como sujeto.
+      if (PRESENCE_SOUND_RE.test(clause) && clauseTerm && PRESENCE_INVERSE_VERB_RE.test(clause)) fail('percepcion', idx);
+      // Efecto físico a distancia dentro de la misma línea
+      // («la taza vibra» por el motor que SÍ está nombrado).
+      if (PRESENCE_EFFECT_VERB_RE.test(clause) && unitHasTerm) fail('percepcion', idx);
+      // Presencia física en el lugar del lector: lugar ligado
+      // (término del contexto, posesivo del lector o las frases
+      // fijas inequívocas de SU entrada/edificio).
+      const herClause = /\bde su (departamento|casa|depa|cuarto|habitacion)\b/.test(clauseRaw) || /\bsu (departamento|casa|depa|cuarto|habitacion|terraza|pasillo|rellano)\b/.test(clauseRaw);
+      if (!herClause) {
+        if (/\b(desde la entrada|en la entrada del edificio|bajo el toldo)\b/.test(clause)) { fail('presencia', idx); continue; }
+        if (/\btu (puerta|oficina|departamento|casa|edificio)\b/.test(clause)) { fail('presencia', idx); continue; }
+        if (clauseTerm && /\b(en|a|desde|frente a|junto a|al lado de)\s+(el|la|su|tu)?\s*(oficina|sala de juntas|junta|garaje|estacionamiento|empresa)\b/.test(clause)) { fail('presencia', idx); continue; }
+      }
+    }
+  });
+  return { failures, badUnits };
+}
+
+function presenceFailures(text, ctx) {
+  return analyzePresence(text, ctx).failures;
+}
+
+// Poda determinista por bloques: si ni la regeneración de
+// presencia limpia la respuesta, se retiran SOLO las líneas
+// infractoras y se muestra el resto —nunca el texto que el
+// guardián acababa de marcar, si queda contenido sano—. Si la
+// poda dejara la respuesta vacía o siguiera incumpliendo, se
+// devuelve el texto original (caso residual documentado).
+function prunePresenceBlocks(text, ctx) {
+  const { badUnits } = analyzePresence(text, ctx);
+  if (!badUnits.size) return text;
+  const units = String(text).split('\n').filter(l => l.trim());
+  const kept = units.filter((_, i) => !badUnits.has(i));
+  if (!kept.length) return text;
+  const joined = kept.join('\n\n');
+  return presenceFailures(joined, ctx).length ? text : joined;
 }
 
 // La corrección que viaja como cola en la regeneración del guardián
@@ -4009,16 +4509,24 @@ function presenceFailures(text) {
 // donde no puede estar, o percibió a distancia el mundo del
 // lector) y restablece la continuidad con la doctrina reconciliada
 // (ver departureTurnInstruction).
-function presenceCorrectionInstruction(destinationName) {
+function presenceCorrectionInstruction(destinationName, kinds = []) {
   const mainName = state.currentCharacter?.name || 'el personaje principal';
+  // El error CONCRETO detectado (auditoría 2026-12-21): antes la
+  // corrección nombraba el fallo en abstracto y la etiqueta que
+  // presenceFailures calculaba se tiraba; ahora viaja y se nombra.
+  const concretos = [];
+  if (kinds.includes('percepcion')) concretos.push(`pusiste a ${mainName} PERCIBIENDO a distancia el mundo del lector (su oficina, su motor, su junta, su ascensor) desde donde se quedó`);
+  if (kinds.includes('presencia')) concretos.push(`pusiste a ${mainName} FÍSICAMENTE en el lugar nuevo del lector, donde no puede estar`);
+  if (kinds.includes('dialogoAusente')) concretos.push(`le hiciste seguir HABLÁNDOLE al lector cuando ya se había ido y no puede oírla (despedidas en cadena, encargos, ánimos a la distancia)`);
+  const errorTxt = concretos.length ? concretos.join('; ') : `pusiste a ${mainName} en el lugar nuevo del lector o percibiendo ese lugar a distancia`;
   const destino = destinationName
     ? `- La escena es con ${destinationName} en el destino, sin poblarla con ${mainName}.`
-    : `- La respuesta se queda con ${mainName} donde se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él, hablando o actuando — no de antena muda. NO narres la escena del lector en su mundo ni des voz a la gente que él menciona en ella (su gerente, su asistente, un cliente). Y como mucho UNA despedida breve: el lector ya salió y no puede oírla, así que nada de seguir hablándole a la distancia.`;
-  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO: pusiste a ${mainName} en el lugar nuevo del lector o percibiendo ese lugar a distancia (lo observa desde la entrada, lo espera junto a la puerta, le habla en persona, o escucha su oficina / su junta / su ascensor desde donde se quedó), pero ${mainName} se quedó donde estaba: el lector se fue SIN ${mainName} y ${mainName} NO viajó con él, así que no puede estar en el destino ni oírlo. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
+    : `- Reescríbela como pasaría de verdad: ${mainName} se queda en su sitio, con lo suyo —su taza, su puerta, su terraza, su gente—; como mucho UNA despedida corta y normal, como se la dirías a alguien en un pasillo, y después a lo suyo o en silencio. NO narres la escena del lector en su mundo ni des voz a la gente que él menciona en ella (su gerente, su asistente, un cliente).`;
+  return `CORRECCIÓN OBLIGATORIA — TU INTENTO ANTERIOR ESTÁ MAL Y QUEDA DESCARTADO: ${errorTxt}. Pero ${mainName} se quedó donde estaba: el lector se fue SIN ${mainName} y ${mainName} NO viajó con él, así que no puede estar en el destino, ni oírlo, ni seguir hablándole. Reescribe la respuesta DESDE CERO, sin repetir el intento ni continuarlo, cumpliendo esto:
 - ${mainName} NO está en el lugar nuevo del lector, no lo observa, no lo espera, no se coloca junto a su puerta, no le habla en persona y no percibe nada de ese lugar.
 ${destino}
-- ${mainName} solo podría intervenir por teléfono o mensaje si el lector se comunica con ${mainName} en su mensaje, y únicamente por ese canal: [${mainName} (sms)]: *su mensaje*, nunca en persona.
-- Mantén el formato de escritura y la brevedad habituales.`;
+- Si ${mainName} interviene por teléfono o mensaje es solo porque el lector se comunicó con ${mainName} en su mensaje, y únicamente por ese canal: [${mainName} (sms)]: *su mensaje*, nunca en persona.
+- Mantén el formato de escritura de la app y la brevedad habituales: la corrección no será más larga que el intento.`;
 }
 
 // ---------- Enviar / Rehacer / Seguir / Rutas ----------
@@ -4056,7 +4564,7 @@ async function onSend() {
   const focusInstruction = focus ? secondaryFocusSendInstruction(focus.sc, text) : '';
   const extraInstruction = [
     addressed ? secondaryTurnInstruction(addressed) : '',
-    departure ? departureTurnInstruction(addressed?.name) : '',
+    departure ? departureTurnInstruction(addressed && !isChannelTurn(text) ? addressed.name : undefined) : '',
     focusInstruction
   ].filter(Boolean).join('\n\n');
   await generateReply({
@@ -4093,7 +4601,7 @@ async function onRedo() {
   const focusInstruction = focus ? secondaryFocusSendInstruction(focus.sc, lastUser.content) : '';
   const extraInstruction = [
     addressed ? secondaryTurnInstruction(addressed) : '',
-    departure ? departureTurnInstruction(addressed?.name) : '',
+    departure ? departureTurnInstruction(addressed && !isChannelTurn(lastUser.content) ? addressed.name : undefined) : '',
     focusInstruction
   ].filter(Boolean).join('\n\n');
   await generateReply({
