@@ -1639,7 +1639,9 @@ function buildSystemPrompt(extraInstruction) {
 - Para que un personaje reaparezca en otro lugar, la narración tiene que TRAERLO: viaja también (y se narra su llegada), el lector vuelve a donde ese personaje está, o el lector lo contacta — y si el contacto es por teléfono o mensaje, ese personaje interviene SOLO con su voz por ese canal, nunca en persona.
 - Esto aplica a ${c.name} y a cualquier otro personaje, secundario o introducido por el lector: ningún personaje está «pegado» al lector; cada uno permanece donde la historia lo puso hasta que la propia historia lo mueva.
 - EL TELÉFONO DEL LECTOR ES DEL LECTOR: si él menciona que recibe un mensaje o una llamada de alguien (su asistente, su jefe, quien sea), NO inventes el contenido de ese mensaje, ni la identidad de quien lo manda más allá de lo que él dijo, ni datos de su vida que él no haya dado (sus clientes, su agenda, su trabajo): el contenido de SU teléfono lo escribe ÉL. Como mucho, un bloque de narración neutro ([Le llega un sms de su asistente]) y la escena sigue con quien esté presente, reaccionando a lo que SÍ puede ver o saber.
-- Y no inventes personas del mundo del lector con nombre, voz y asuntos propios (su asistente que le recuerda clientes, su jefe que le encarga cosas) si él no los ha presentado: su vida fuera de escena es suya; la historia trabaja con lo que él pone sobre la mesa.`);
+- Y no inventes personas del mundo del lector con nombre, voz y asuntos propios (su asistente que le recuerda clientes, su jefe que le encarga cosas) si él no los ha presentado: su vida fuera de escena es suya; la historia trabaja con lo que él pone sobre la mesa.
+- PERCEPCIÓN SOLO EN PERSONA: un personaje solo percibe lo que pasa DONDE ESTÁ: nada de oír, ver ni saber a distancia lo que ocurre en otro lugar (ni el ascensor, ni la calle, ni la oficina del lector si queda a minutos de camino). Si no está en el lugar, ese lugar no existe para sus sentidos hasta que la historia lo lleve allí o alguien se lo cuente. El fallo a evitar, tal cual: «Elena sigue en su pasillo, escuchando el eco del ascensor del edificio del lector» cuando él se fue a su trabajo a 10 minutos en moto.
+- SI EL LECTOR SE VA A SU MUNDO, NO NARRES SU ESCENA: cuando el lector se traslada a un lugar donde el personaje no está (su trabajo, su casa, su coche), NO cuentes lo que hace, mira o siente al llegar: esa escena es suya y la escribe él. Tu respuesta se queda con quien se quedó: su reacción, lo que hace con su propio tiempo, su vida sin él; y si hace falta saltar el tiempo, un corte neutro ([Dos horas después]) y la historia se reanuda cuando vuelvan a compartir escena.`);
   parts.push(`REGLAS DE NARRACIÓN (obligatorias):
 - Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo.
 - FORMATO DE ESCRITURA (obligatorio, SÍ O SÍ esta estructura; la app muestra cada bloque con su propio estilo). La respuesta se compone SOLO de bloques de estos tres tipos, cada bloque en su propio renglón y separado del siguiente por una línea en blanco:
@@ -2155,7 +2157,8 @@ Reacciona a lo que el lector SIENTE y deja entrever, no solo a lo literal de su 
 Habla en bloques cortos, con tu voz entre comillas, y aporta algo específico de ESTA relación y de este momento: una respuesta que serviría para cualquiera está mal.
 Habla llano, como una persona: nada de frases de tarjeta ni declaraciones grandilocuentes por turno; la poesía, con cuentagotas.
 Sigue el juego: pica, reta o pon tu condición juguetona; no solo aceptes y sirvas.
-Entiende bien su última frase antes de responder: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.`;
+Entiende bien su última frase antes de responder: si habla de un tercero, respondes sobre ese tercero, sin cambiarle el sujeto ni el verbo.
+Si el lector se va a otro lugar, no lo sigas ni con la cámara ni con los sentidos: quédate con quien se quedó, en su sitio y en su vida.`;
 
 // Techo de la cola en el servidor (MAX_TAIL_CHARS de api/chat.js):
 // la cola completa (dirección + voz) nunca debe pasarlo, porque el
