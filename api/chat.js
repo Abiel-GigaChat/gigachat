@@ -161,10 +161,15 @@ export default async function handler(req, res) {
     ...(tailInstruction ? [{ role: 'system', content: tailInstruction }] : [])
   ];
   // Red de seguridad: si el conjunto recibido es muy largo, se reenvía
-  // el primer mensaje (el sistema que arma el cliente) + los últimos 40.
-  // Así ningún eslabón gasta su cupo en historiales infinitos.
+  // el primer mensaje (el sistema que arma el cliente) + los últimos 40
+  // de HISTORIAL, conservando la cola como último mensaje aparte.
+  // (Antes el slice(-40) contaba la cola como un mensaje más y la
+  // ventana real de historial era 39 en todo turno con cola.)
   if (fullMessages.length > MAX_HISTORY_MESSAGES + 1) {
-    fullMessages = [fullMessages[0], ...fullMessages.slice(-MAX_HISTORY_MESSAGES)];
+    const head = fullMessages[0];
+    const tailMsg = tailInstruction ? fullMessages[fullMessages.length - 1] : null;
+    const hist = fullMessages.slice(1, tailMsg ? -1 : undefined);
+    fullMessages = [head, ...hist.slice(-MAX_HISTORY_MESSAGES), ...(tailMsg ? [tailMsg] : [])];
   }
   // Temperatura alta en todos los eslabones y modos: respuestas menos
   // planas y más variadas, con un punto más de espontaneidad humana.
@@ -282,6 +287,10 @@ export default async function handler(req, res) {
     try {
       upstream = await fetch(`${provider.baseUrl}/chat/completions`, {
         method: 'POST',
+        // Timeout real por intento: sin él, un eslabón colgado no
+        // producía el «502 sintético» que los comentarios prometían
+        // y la cadena entera esperaba al límite de la plataforma.
+        signal: AbortSignal.timeout(30000),
         headers: {
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${provider.apiKey}`
@@ -372,7 +381,11 @@ export default async function handler(req, res) {
     /^i\s+am\s+sorry[,.\s]+but\s+i\s+(can'?t|cannot)/i,
     /^sorry[,.\s]+but\s+i\s+(can'?t|cannot)/i,
     /^i\s+(can'?t|cannot)\s+continue/i,
-    /^i\s+(can'?t|cannot)\s+help\s+with/i
+    /^i\s+(can'?t|cannot)\s+help\s+with/i,
+    /^no\s+puedo\s+(participar|ayudar|seguir|generar|crear)/i,
+    /^no\s+me\s+es\s+posible/i,
+    /^como\s+(modelo|ia|inteligencia)\b/i,
+    /^i\s+apologize/i
   ];
   const isBareRefusal = (t) => {
     const raw = String(t || '').trim();
@@ -420,6 +433,22 @@ export default async function handler(req, res) {
       }
     }
 
+    if (!usable(text)) {
+      // Tras el reintento, el texto sigue vacío o inservible (en
+      // rutas: menos de 3). Antes esto devolvía { text } sin error
+      // y el bucle de la cadena se detenía aquí: nunca se probaban
+      // los demás eslabones y el cliente recibía el 502. Ahora es
+      // un fallo de ESTE eslabón, como cualquier otro, y la cadena
+      // avanza — el contrato de la cabecera («ante CUALQUIER
+      // fallo») por fin se cumple también en este caso.
+      return {
+        errorResult: {
+          detail: 'El proveedor devolvió una respuesta vacía o inservible tras el reintento.',
+          status: 502,
+          retryAfterSec: null
+        }
+      };
+    }
     if (isBareRefusal(text)) {
       // El proveedor «respondió» negándose: no es una respuesta
       // válida, es un fallo de este eslabón. Se devuelve como un
@@ -482,7 +511,13 @@ export default async function handler(req, res) {
       } else {
         // Todos los eslabones fallaron o se negaron: el mensaje
         // amable de siempre (nunca la negativa de un proveedor).
-        sendProviderError(outcome.errorResult);
+        // Si algún eslabón cayó por cupo DIARIO aunque el último
+        // cayera por otra cosa, el usuario merece saber que es el
+        // límite de hoy y no un fallo genérico.
+        const daily = chainErrors.filter(e => e.status === 429).find(isDailyLimit);
+        sendProviderError(daily
+          ? { status: 429, detail: daily.detail }
+          : outcome.errorResult);
       }
       return;
     }
