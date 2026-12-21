@@ -235,8 +235,8 @@ span.persona-avatar{
 .msg-row.mine{flex-direction:row-reverse;}
 .msg-check{margin-top:.7rem; width:20px; height:20px; accent-color:var(--accent); flex:0 0 auto;}
 .msg{
-  max-width:82%; padding:.65rem .85rem; border-radius:18px; line-height:1.5;
-  white-space:pre-wrap; word-break:break-word; font-size:.97rem;
+  max-width:82%; padding:.65rem .85rem; border-radius:18px; line-height:1.45;
+  white-space:pre-wrap; word-break:break-word; font-size:.92rem;
 }
 .msg.bot{background:var(--card); border:1px solid var(--border); border-bottom-left-radius:6px;}
 .msg.user{background:linear-gradient(135deg,var(--accent),#b02a5e); color:#fff; border-bottom-right-radius:6px;}
@@ -247,7 +247,7 @@ span.persona-avatar{
 .msg.user .fmt-thought{color:rgba(255,255,255,.85);}
 .msg.ooc{
   background:var(--card2); color:var(--muted);
-  border:1px dashed var(--border); font-size:.9rem;
+  border:1px dashed var(--border); font-size:.85rem;
 }
 .ooc-tag{
   font-size:.68rem; font-weight:700; letter-spacing:.06em; text-transform:uppercase;
@@ -287,7 +287,7 @@ span.persona-avatar{
 }
 .route-option .route-send{
   flex:1; text-align:left; background:var(--card); border:1px solid var(--accent);
-  color:var(--text); border-radius:14px; padding:.7rem .85rem; line-height:1.45;
+  color:var(--text); border-radius:14px; padding:.7rem .85rem; line-height:1.45; font-size:.92rem;
 }
 .route-option .route-edit{
   flex:0 0 auto; background:var(--card2); border:1px solid var(--border); color:var(--accent2);
