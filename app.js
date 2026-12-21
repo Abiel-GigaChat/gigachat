@@ -1174,10 +1174,16 @@ function scrollMessagesDown() {
 // =====================================================================
 // RENDER DE MENSAJES + menú por presión larga
 // =====================================================================
-// Formato de escritura estilo Emochi dentro de los mensajes del chat:
-//   *texto*  -> pensamiento o mensaje de celular (itálica grisácea)
-//   "texto"  -> diálogo hablado en voz alta (negrita); acepta "..." y “...”
-//   [texto]  -> acción o acotación (negrita)
+// Formato de escritura con etiquetas dentro de los mensajes del chat
+// (la estructura que pidió Abimael el 2026-12-20):
+//   [narración de escena]       -> bloque de escena (fmt-beat, con los
+//                                  corchetes a la vista)
+//   [Nombre]: "*diálogo*"       -> etiqueta (fmt-speaker) + diálogo en
+//                                  negrita
+//   [Nombre (sms)]: *mensaje*   -> etiqueta + mensaje en itálica gris
+// Compatibilidad con el formato anterior: "texto" suelto -> diálogo
+// (negrita), *texto* suelto -> pensamiento/mensaje (itálica) y
+// [texto] dentro de una línea -> acción (negrita).
 // Primero se escapa el HTML (en contenido de texto basta neutralizar & < >;
 // las comillas no son peligrosas ahí y son marcadores de formato). Se
 // procesa línea a línea: los saltos se conservan con el white-space:pre-wrap
@@ -1212,23 +1218,48 @@ function renderRichLine(line) {
   const keep = (html) => { vault.push(html); return '\u0001' + (vault.length - 1) + '\u0002'; };
   const fmtStars = (t) => t.replace(/\*([^*\n]+)\*/g,
     (m, inner) => keep(`<span class="fmt-thought">${inner}</span>`));
-  // 1) Corchetes: [acción]. Dentro puede haber diálogos y pensamientos.
-  s = s.replace(/\[([^\[\]]+)\]/g, (m, inner) => {
-    let body = inner
-      .replace(/"([^"]+)"/g, (m2, q) => keep(`<span class="fmt-speech">${q}</span>`))
-      .replace(/“([^”]+)”/g, (m2, q) => keep(`<span class="fmt-speech">${q}</span>`));
-    body = fmtStars(body);
-    return keep(`<span class="fmt-action">${body}</span>`);
-  });
-  // 2) Comillas: "diálogo" y “diálogo”. Dentro puede haber pensamientos.
-  s = s.replace(/"([^"]+)"/g, (m, q) => keep(`<span class="fmt-speech">${fmtStars(q)}</span>`));
-  s = s.replace(/“([^”]+)”/g, (m, q) => keep(`<span class="fmt-speech">${fmtStars(q)}</span>`));
-  // 3) Asteriscos: *pensamiento o mensaje de celular*.
-  s = fmtStars(s);
+  const fmtQuotes = (t) => t
+    .replace(/"([^"]+)"/g, (m, q) => keep(`<span class="fmt-speech">${fmtStars(q)}</span>`))
+    .replace(/“([^”]+)”/g, (m, q) => keep(`<span class="fmt-speech">${fmtStars(q)}</span>`));
+  // Fases del formato anterior (compatibilidad con el historial):
+  // corchetes en línea, comillas y asteriscos.
+  const phases = (t) => {
+    t = t.replace(/\[([^\[\]]+)\]/g, (m, inner) => {
+      let body = inner
+        .replace(/"([^"]+)"/g, (m2, q) => keep(`<span class="fmt-speech">${q}</span>`))
+        .replace(/“([^”]+)”/g, (m2, q) => keep(`<span class="fmt-speech">${q}</span>`));
+      body = fmtStars(body);
+      return keep(`<span class="fmt-action">${body}</span>`);
+    });
+    t = fmtQuotes(t);
+    t = fmtStars(t);
+    return t;
+  };
+  const trimmed = s.trim();
+  const labelMatch = trimmed.match(/^\[([^\[\]]{1,60})\]:\s*(.*)$/);
+  let out;
+  if (labelMatch) {
+    // [Nombre]: "*diálogo en voz alta*" / [Nombre (sms)]: *mensaje*.
+    // Los asteriscos que envuelven la cita son el signo del formato:
+    // se retiran y la cita se muestra como diálogo.
+    const rest = labelMatch[2]
+      .replace(/"\*([^*"]*)\*"/g, '"$1"')
+      .replace(/“\*([^*”]*)\*”/g, '“$1”')
+      .replace(/\*("[^"]*")\*/g, '$1')
+      .replace(/\*(“[^”]*”)\*/g, '$1');
+    out = keep(`<span class="fmt-speaker">[${labelMatch[1]}]:</span>`) + (rest ? ' ' + phases(rest) : '');
+  } else if (/^\[[^\[\]]+\]$/.test(trimmed)) {
+    // Bloque de narración completo: [ ... ] (se conservan los
+    // corchetes a la vista, como en la estructura pedida).
+    const inner = trimmed.slice(1, -1);
+    out = keep(`<span class="fmt-beat">[${fmtStars(fmtQuotes(inner))}]</span>`);
+  } else {
+    out = phases(s);
+  }
   // Restaurar la bóveda (un marcador puede contener otros anteriores).
   let prev;
-  do { prev = s; s = s.replace(/\u0001(\d+)\u0002/g, (m, i) => vault[Number(i)]); } while (s !== prev);
-  return s;
+  do { prev = out; out = out.replace(/\u0001(\d+)\u0002/g, (m, i) => vault[Number(i)]); } while (out !== prev);
+  return out;
 }
 
 function renderMessages() {
@@ -1609,15 +1640,21 @@ function buildSystemPrompt(extraInstruction) {
 - Esto aplica a ${c.name} y a cualquier otro personaje, secundario o introducido por el lector: ningún personaje está «pegado» al lector; cada uno permanece donde la historia lo puso hasta que la propia historia lo mueva.`);
   parts.push(`REGLAS DE NARRACIÓN (obligatorias):
 - Narra en TERCERA PERSONA, como una novela: describe acciones, gestos y ambiente en pasado o presente narrativo.
-- FORMATO DE ESCRITURA (obligatorio; la app muestra cada signo con su propio estilo):
-  · La narración va en texto plano, sin signos especiales.
-  · Los diálogos que un personaje dice EN VOZ ALTA van entre comillas: "hablo así" (se verán en negrita).
-  · Los PENSAMIENTOS y los mensajes de celular (SMS, WhatsApp, notas) van entre asteriscos: *pienso así* (se verán en itálica gris).
-  · NUNCA abras un diálogo con una raya (—): los diálogos van siempre entre comillas, como en el ejemplo, aunque en algún mensaje anterior veas otro signo.
-  · Un diálogo hablado NUNCA va entre asteriscos, ni siquiera citado entre comillas dentro de los asteriscos: si un personaje lo dice con la boca, va entre comillas y sin asteriscos. Los asteriscos son SOLO para pensamientos y mensajes de celular.
-  · Las acciones breves y las acotaciones van entre corchetes: [Elena se cruza de brazos] (se verán en negrita).
-  · Ejemplo completo: [Abiel se da cuenta de que Elena lo está engañando] Ella respira hondo y dice: "Necesitamos hablar". En el móvil de Abiel aparece un mensaje: *No me importa si es tu novio o no, solo no me vuelvas a escribir*
-- Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo.
+- FORMATO DE ESCRITURA (obligatorio, SÍ O SÍ esta estructura; la app muestra cada bloque con su propio estilo). La respuesta se compone SOLO de bloques de estos tres tipos, cada bloque en su propio renglón y separado del siguiente por una línea en blanco:
+  · NARRACIÓN (lo que pasa, lo que se ve, lo que un personaje siente o piensa): entre corchetes, como un bloque de escena: [Elena siente algo extraño al verlo entrar]
+  · DIÁLOGO EN VOZ ALTA: la etiqueta de quien habla y su frase entre asteriscos y comillas: [Elena]: "*Vecino, hoy lo veo mejor que ayer*" — SIEMPRE con su etiqueta [Nombre]: delante; un diálogo sin etiqueta es un error de formato.
+  · MENSAJES DE CELULAR (SMS, WhatsApp, notas): la etiqueta con (sms) y el texto solo entre asteriscos, sin comillas: [Valeria (sms)]: *Amor, ¿estás disponible hoy a las 5 pm?*
+  · Nada de texto suelto fuera de los bloques: ni narración sin corchetes, ni diálogos sin etiqueta, ni diálogos abiertos con raya (—).
+  · Los eventos que le ocurren AL LECTOR también van en bloque de narración ([Abiel recibe en ese momento un sms de Valeria]), sin decidir por él lo que hace, dice o siente.
+  · Ejemplo completo:
+[Valeria mira el móvil y duda antes de escribir]
+
+[Valeria (sms)]: *Amor, ¿estás disponible hoy a las 5 pm?*
+
+[Elena se cruza de brazos al verlo sonreír al teléfono]
+
+[Elena]: "*¿Quién te escribe, vecino?*"
+- Menciona a cada personaje SOLO por su nombre corto y limpio (por ejemplo: ${c.name}). Nunca añadas descripciones, títulos ni paréntesis junto al nombre en la narración ni en las atribuciones de diálogo (la única excepción es la etiqueta (sms) del formato de mensajes de celular).
 - LONGITUD VIVA (sin tamaño fijo): la respuesta dura lo que dure la reacción y el momento. Muchas respuestas son UNA línea o unas pocas frases —así habla la gente—; otras se extienden si la escena es intensa o el lector se explayó. Lo prohibido es el párrafo de manual: siempre el mismo tamaño, todo completo y bien ordenadito; eso suena a máquina. Ante la duda, más corto y más vivo que largo y redondo.
 - No repitas el saludo ni el mensaje anterior.
 - La persona que escribe es un personaje más de la historia: responde a lo que hace y dice, sin narrar por ella ni decidir sus acciones.
@@ -1852,9 +1889,9 @@ ${state.storyCharacters.map(s => `- ${s.name}: ${s.who}`).join('\n')}
 REGLAS DE LOS SECUNDARIOS (obligatorias):
 - Cuando el lector nombre a uno, le hable, le escriba o le pida que actúe, ESE personaje protagoniza la respuesta: habla con su propia voz y su personalidad, con el mismo formato de escritura.
 - DIRECCIÓN DEL INTERCAMBIO (no la inviertas nunca): cuando el lector contacta a un secundario, quien escribe o habla es EL LECTOR y quien responde es EL SECUNDARIO, y le responde AL LECTOR: el secundario habla en primera persona como sí mismo y se dirige al lector en segunda persona, contestándole a ÉL. Un mensaje DIRIGIDO a un secundario lo responde ESE secundario, jamás el personaje principal: ${c.name} no contesta mensajes ajenos, no se hace pasar por el destinatario ni confunde a quién iba dirigido.
-- Si el contacto es por celular (un SMS, un WhatsApp, una llamada o una nota PARA un secundario), la respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena del principal: primero la acotación [Te llega un mensaje de ${s0}] y luego su texto entre asteriscos (*su respuesta al lector*).
+- Si el contacto es por celular (un SMS, un WhatsApp, una llamada o una nota PARA un secundario), la respuesta ES el mensaje que llega AL TELÉFONO DEL LECTOR, y es el contenido principal de la respuesta, no una escena del principal: su intervención va con la etiqueta de mensaje del formato: [${s0} (sms)]: *su respuesta al lector*
 - PROHIBIDO: narrar a ${c.name} recibiendo mensajes de un secundario o respondiéndolos (el teléfono que suena es el DEL LECTOR); poner las palabras o las acciones del lector en boca de cualquier personaje (lo que el lector escribió lo dijo e hizo EL LECTOR, nadie más); y convertir el intercambio lector↔secundario en una conversación entre ${c.name} y el secundario observada desde fuera.
-- ATRIBUCIÓN: cuando hable un secundario debe quedar evidente que es ESE personaje quien habla, con su nombre limpio al frente de su intervención. En persona, la narración lo nombra justo antes de su diálogo: ${s0} responde: "su diálogo". Por celular, primero una acotación breve ([Te llega un mensaje de ${s0}]) y el texto del mensaje entre asteriscos (*su mensaje*).
+- ATRIBUCIÓN: cuando hable un secundario debe quedar evidente que es ESE personaje quien habla, con su nombre limpio al frente de su intervención, como manda el formato: en persona, su diálogo lleva su etiqueta: [${s0}]: "*su diálogo*". Por celular, su etiqueta de mensaje: [${s0} (sms)]: *su mensaje*.
 - CASO MIXTO: si el mensaje del lector trae una escena con ${c.name} presente (p. ej. se despide de ${c.name}) Y ADEMÁS un contacto para un secundario, ${c.name} aparece solo en una despedida o reacción breve, y el intercambio con el secundario se responde igualmente con la dirección correcta: del secundario al lector.
 - El personaje principal (${c.name}) solo reacciona DESPUÉS, brevemente, y solo si la escena lo pide de verdad; si no aporta nada, la respuesta es entera del secundario.
 - PROTAGONISMO DEL SECUNDARIO (el principio de dirección aplicado a esta sección): un secundario puede ser el protagonista de facto de un tramo largo o de TODO el chat si el lector así lo lleva; en ese caso el personaje principal puede no aparecer en absoluto durante sesiones enteras, y eso está BIEN. Y el foco se mantiene en ese secundario aunque el lector deje de repetir su nombre («¿y tú qué piensas?» sigue siendo para ese personaje), hasta que el lector cambie de interlocutor o de escena.`);
@@ -1964,17 +2001,32 @@ async function callAi({ mode = 'reply', extraInstruction = '', excludeLastAssist
 //     entre asteriscos con comillas solo en una parte («*me dijo
 //     "vuelvo a las 8" y colgó*», un mensaje que cita a alguien) NO
 //     se toca: la cita no abarca el tramo entero.
+//  C) EXCEPCIÓN del formato con etiquetas (2026-12-20, a petición de
+//     Abimael): en una línea de diálogo con etiqueta —«[Elena]:
+//     "*Vecino…*"»— los asteriscos que envuelven la cita SON el
+//     formato correcto (diálogo en voz alta), no el desliz B): la
+//     línea se conserva tal cual y es el RENDER quien los retira al
+//     mostrar. La normalización B) sigue aplicando a cualquier otra
+//     línea.
 function normalizeSpeechFormat(text) {
-  let out = String(text || '');
-  out = out.replace(/\*([^*]+)\*/g, (m, inner) => {
-    const t = inner.trim();
-    const q = t.match(/^[“"]([\s\S]*)[”"]$/);
-    if (q && q[1].trim().length >= 2 && !/[“”"]/.test(q[1])) {
-      return '"' + q[1].trim() + '"';
+  const lines = String(text || '').split('\n').map(line => {
+    // C) Las líneas con etiqueta de personaje conservan sus
+    // asteriscos: [Elena]: "*…*" es el formato correcto, no el
+    // desliz B); el render los retira al mostrar.
+    let l = line;
+    if (!/^\s*\[[^\]]+\]:/.test(l)) {
+      l = l.replace(/\*([^*]+)\*/g, (m, inner) => {
+        const t = inner.trim();
+        const q = t.match(/^[“"]([\s\S]*)[”"]$/);
+        if (q && q[1].trim().length >= 2 && !/[“”"]/.test(q[1])) {
+          return '"' + q[1].trim() + '"';
+        }
+        return m;
+      });
     }
-    return m;
+    return normalizeDashDialogueLine(l);
   });
-  return out.split('\n').map(normalizeDashDialogueLine).join('\n');
+  return lines.join('\n');
 }
 
 function normalizeDashDialogueLine(line) {
